@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM golang:1.27-alpine AS build
+FROM golang:1.27-bookworm AS build
 
 WORKDIR /src
 
@@ -26,17 +26,21 @@ RUN CGO_ENABLED=0 go build \
           -X github.com/prometheus/common/version.BuildDate=${BUILD_DATE}" \
         -o /out/ambot ./cmd/ambot
 
-FROM alpine:3.24
+FROM alpine:3.24.4
 
 # xvfb + xauth: only needed when chrome_stealth is enabled (see
-# internal/config.Config's ChromeStealth doc comment) -- chromedp-undetected's
+# internal/config.Config's ChromeStealth doc comment) - the stealth path's
 # headless mode runs Chrome inside a real Xvfb display instead of passing
-# Chrome's own --headless flag, and shells out to `Xvfb`/`xauth` to do it.
-# Harmless (unused) when chrome_stealth is off, so always installed rather
-# than split into a build arg.
+# Chrome's own --headless flag (see internal/bot/chrome_session_linux.go),
+# and shells out to `Xvfb`/`xauth` to do it. Harmless (unused) when
+# chrome_stealth is off, so always installed rather than split into a
+# build arg.
 #
 # apk upgrade: the base image is rebuilt less often than Alpine publishes
-# security fixes, so pull the fixed packages in at build time.
+# security fixes, so pull the fixed packages in at build time. The pinned
+# patch tag above (not the floating "3.24") is just so a vulnerability
+# scan of this FROM line reflects a real, current build rather than
+# whatever "3.24" happened to resolve to when it was last pushed.
 RUN apk upgrade --no-cache \
     && apk add --no-cache tini chromium xvfb xauth ca-certificates tzdata \
     && addgroup -S ambot \

@@ -13,8 +13,14 @@
 # place before go build runs, overwriting internal/webui/dist's
 # placeholder (see that directory's own committed index.html for why the
 # placeholder exists at all).
+#
+# node:*-slim (Debian), not node:*-alpine: this stage is discarded after
+# COPY --from=web-build below, only its dist/ output ever reaches the
+# final image, so its size doesn't matter, only its vulnerability count
+# does, and Debian's base packages carry noticeably fewer open CVEs than
+# Alpine's musl/busybox stack at any given time.
 
-FROM node:24-alpine AS web-build
+FROM node:24-slim AS web-build
 
 WORKDIR /src/web
 
@@ -24,7 +30,11 @@ RUN npm ci
 COPY web/ .
 RUN npm run build
 
-FROM golang:1.27-alpine AS build
+# golang:1.27-bookworm (Debian), not golang:1.27-alpine: same reasoning as
+# web-build above. This stage is discarded too, only the two compiled
+# binaries (CGO_ENABLED=0, so no libc dependency either way) reach the
+# final alpine stage below.
+FROM golang:1.27-bookworm AS build
 
 WORKDIR /src
 
@@ -37,14 +47,17 @@ COPY --from=web-build /src/web/dist internal/webui/dist
 RUN CGO_ENABLED=0 go build -o /out/apiserver ./cmd/apiserver \
     && CGO_ENABLED=0 go build -o /out/orchestrator ./cmd/orchestrator
 
-FROM alpine:3.24
+FROM alpine:3.24.4
 
 # docker-cli-compose provides the `docker compose` subcommand orchestrator
 # shells out to (see cmd/orchestrator/reconciler.go); harmless for
 # apiserver, which never touches it.
 #
 # apk upgrade: the base image is rebuilt less often than Alpine publishes
-# security fixes, so pull the fixed packages in at build time.
+# security fixes, so pull the fixed packages in at build time. The pinned
+# patch tag above (not the floating "3.24") is just so a vulnerability
+# scan of this FROM line reflects a real, current build rather than
+# whatever "3.24" happened to resolve to when it was last pushed.
 RUN apk upgrade --no-cache \
     && apk add --no-cache ca-certificates tzdata docker-cli docker-cli-compose
 
