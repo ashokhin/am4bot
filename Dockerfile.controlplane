@@ -42,6 +42,10 @@ FROM alpine:3.24
 # docker-cli-compose provides the `docker compose` subcommand orchestrator
 # shells out to (see cmd/orchestrator/reconciler.go); harmless for
 # apiserver, which never touches it.
-RUN apk add --no-cache ca-certificates tzdata docker-cli docker-cli-compose
+#
+# apk upgrade: the base image is rebuilt less often than Alpine publishes
+# security fixes, so pull the fixed packages in at build time.
+RUN apk upgrade --no-cache \
+    && apk add --no-cache ca-certificates tzdata docker-cli docker-cli-compose
 
 COPY --from=build /out/apiserver /out/orchestrator /usr/local/bin/

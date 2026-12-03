@@ -34,7 +34,11 @@ FROM alpine:3.24
 # Chrome's own --headless flag, and shells out to `Xvfb`/`xauth` to do it.
 # Harmless (unused) when chrome_stealth is off, so always installed rather
 # than split into a build arg.
-RUN apk add --no-cache tini chromium xvfb xauth ca-certificates tzdata \
+#
+# apk upgrade: the base image is rebuilt less often than Alpine publishes
+# security fixes, so pull the fixed packages in at build time.
+RUN apk upgrade --no-cache \
+    && apk add --no-cache tini chromium xvfb xauth ca-certificates tzdata \
     && addgroup -S ambot \
     && adduser -S -G ambot -h /home/ambot ambot \
     && mkdir -p /home/ambot/.cache \
