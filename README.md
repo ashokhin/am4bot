@@ -429,6 +429,11 @@ docker stop am4bot-testpg
 The target runs with `-p 1`: every package resets the same database, so
 packages must not run in parallel against it.
 
+The bot's browser tests drive a headless Chrome against local stand-in
+pages in `internal/bot/testdata/`. They find `google-chrome` or `chromium`
+on `PATH`, or the binary `AM4BOT_TEST_CHROME` names, and are skipped when
+there is none.
+
 The web UI lives in [`web/`](web/README.md): `npm ci`, then `npm run lint`
 and `npm run build` (which type-checks first).
 

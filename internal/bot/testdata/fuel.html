@@ -1,0 +1,53 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>fuel fixture</title></head>
+<body>
+<!--
+  A stand-in for the game's "Fuel & co2" pop-up, built from the selectors
+  in internal/model/css.go. The buy button records each purchase in
+  window.purchases instead of buying anything.
+-->
+<div id="smallMainMenu">
+  <div id="mapMaint" data-original-title="Fuel &amp; co2" onclick="openFuel()">Fuel</div>
+</div>
+<div id="popup" style="display:none">
+  <span onclick="closePop();document.getElementById('rewardPopup').style.display='none';">close</span>
+  <button id="popBtn1" onclick="showTab('fuel')">Fuel</button>
+  <button id="popBtn2" onclick="showTab('co2')">CO2</button>
+  <div id="fuelMain">
+    <div>
+      <span>Price</span>
+      <span>per 1,000</span>
+      <span class="text-danger"><b id="price"></b></span>
+      <span class="s-text" id="capacity"></span>
+    </div>
+    <span id="holding"></span>
+    <div><input id="amountInput"><button class="btn-block" onclick="buy()">Buy</button></div>
+  </div>
+</div>
+<div id="rewardPopup"></div>
+<script>
+  // Values are formatted the way the game shows them.
+  const tanks = {
+    fuel: { price: '$ 650', holding: '3,000,000', capacity: '12,000,000 Lbs' },
+    co2: { price: '$ 150', holding: '6,000,000', capacity: '12,000,000 Quotas' },
+  };
+  window.purchases = [];
+  let current = 'fuel';
+
+  function openFuel() { document.getElementById('popup').style.display = 'block'; showTab('fuel'); }
+  function closePop() { document.getElementById('popup').style.display = 'none'; window.popupClosed = true; }
+  function showTab(type) {
+    current = type;
+    document.getElementById('price').textContent = tanks[type].price;
+    document.getElementById('holding').textContent = tanks[type].holding;
+    document.getElementById('capacity').textContent = tanks[type].capacity;
+  }
+  function buy() {
+    const input = document.getElementById('amountInput');
+    window.purchases.push({ type: current, amount: input.value });
+    input.value = '';
+  }
+</script>
+</body>
+</html>

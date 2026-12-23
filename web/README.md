@@ -34,29 +34,25 @@ npm run lint    # oxlint
 
 ## End-to-end smoke test
 
-`e2e-smoke.mjs` drives the real dev server with Playwright's bundled
-Chromium against a real running `apiserver` — not a mocked one. It exercises
-login (including a wrong-password rejection), language switching, session
-persistence across a reload, admin user creation, enable/disable, and that a
-non-admin is refused the admin user list.
+`e2e-smoke.mjs` drives the real UI with Playwright's Chromium against a real
+`apiserver` and Postgres, not mocks. It walks through the whole product:
+the bootstrap admin's forced password change, user and node management,
+the VPN catalog, admin password reset (and the forced change after it),
+self-service password change, adding a passkey and signing in with it,
+and deleting a user. CI's `E2E` job runs it on every push against a fresh
+apiserver with the UI embedded, exactly as the release image serves it.
 
-Needs, running beforehand:
-
-- A real Postgres the target apiserver is configured against (an ephemeral
-  `postgres:17-alpine` container is enough).
-- `apiserver` itself, with an admin user seeded directly in its database
-  (there's no signup flow — admins are created out of band).
-- The dev server (`npm run dev`), proxying to that apiserver.
-
-Then, with the dev server reachable at `http://localhost:5173`:
+To run it locally, start apiserver on an **empty** database (it creates
+the bootstrap admin and logs its one-time password) and the dev server
+proxying to it, then:
 
 ```bash
-npx playwright install chromium   # once, if not already installed
-npm run e2e:smoke
+npx playwright install chromium   # once
+E2E_ADMIN_PASSWORD=<password from apiserver's log> npm run e2e:smoke
 ```
 
-It's a standalone script, not part of `npm run build`/CI — there's no
-disposable-database plumbing for the frontend the way `internal/store`'s and
-`internal/api`'s Go integration tests have (`TEST_DATABASE_URL`, `-tags=
-integration`). Re-run it manually after any change that touches login, the
-admin users page, or i18n.
+`E2E_BASE_URL` (default `http://localhost:5173`) points it elsewhere;
+passkeys need apiserver's `--web.public-origin` to equal it.
+`E2E_CHROMIUM` uses an existing Chromium binary instead of Playwright's
+own. The script changes passwords and creates data, so a second run needs
+an empty database again.

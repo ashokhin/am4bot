@@ -24,6 +24,10 @@ jobs:
 
       - name: go test
         run: go test -race ./... -count=1
+        env:
+          # internal/bot's browser tests skip without Chrome; naming it
+          # here makes a runner without Chrome fail instead.
+          AM4BOT_TEST_CHROME: google-chrome
 
   integration:
     name: Integration tests
@@ -80,6 +84,76 @@ jobs:
 
       - name: npm audit
         run: npm audit --audit-level=high
+
+  e2e:
+    name: E2E
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # The same embedding Dockerfile.controlplane does: apiserver serves
+      # the built SPA itself.
+      - name: Build the UI and embed it in apiserver
+        run: |
+          (cd web && npm ci && npm run build)
+          rm -rf internal/webui/dist
+          cp -r web/dist internal/webui/dist
+          go build -o apiserver ./cmd/apiserver
+
+      - name: Start apiserver on an empty database
+        env:
+          DATABASE_URL: postgres://postgres:test@localhost:5432/test?sslmode=disable
+          ORCHESTRATOR_TOKEN: e2e-orchestrator-token
+          TARGET_HOSTS: localhost
+        run: |
+          export SECRETS_MASTER_KEY=$(openssl rand -base64 32)
+          export JWT_SIGNING_KEY=$(openssl rand -base64 64 | tr -d '\n')
+          nohup ./apiserver --web.listen-address=127.0.0.1:8080 --internal.listen-address=127.0.0.1:8081 \
+            --no-cookie-secure --web.public-origin=http://localhost:8080 > apiserver.log 2>&1 &
+          for i in $(seq 30); do curl -fs http://127.0.0.1:8080/readyz && exit 0; sleep 1; done
+          cat apiserver.log
+          exit 1
+
+      - name: Install Chromium
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+
+      # The bootstrap admin's one-time password is only ever printed in
+      # apiserver's log.
+      - name: Run the e2e smoke test
+        working-directory: web
+        env:
+          E2E_BASE_URL: http://localhost:8080
+        run: |
+          export E2E_ADMIN_PASSWORD=$(grep -o 'password=[^ ]*' ../apiserver.log | head -1 | cut -d= -f2)
+          npm run e2e:smoke
+
+      - name: apiserver log
+        if: failure()
+        run: cat apiserver.log
 
   vulncheck:
     name: govulncheck

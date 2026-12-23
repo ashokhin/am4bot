@@ -114,28 +114,27 @@ func (b *Bot) buyFuelType(ctx context.Context, fuelStruct *model.Fuel) error {
 		fuelExpectedPrice = b.Conf.FuelPrice.Co2
 	}
 
-	// calculate fuel need amount and price
-	fuelNeedAmount := fuelStruct.Capacity - fuelStruct.Holding
-	fuelKeepAmountPercent := (fuelStruct.Holding / fuelStruct.Capacity) * 100
-	// price per 1000 Lbs/Quotas
-	amountPrice := (fuelNeedAmount * fuelStruct.Price) / 1000
+	plan := planFuelPurchase(*fuelStruct, fuelExpectedPrice, b.Conf.FuelCriticalPercent, b.BudgetMoney.Fuel)
 
-	// if fuel less than critical_percent then buy fuel anyway
-	if fuelKeepAmountPercent <= b.Conf.FuelCriticalPercent {
+	switch plan.reason {
+	case fuelBuyCritical:
 		slog.Info("not enough fuel (less than fuel_critical_percent)", "type", fuelStruct.FuelType,
-			"keepPercent", int(fuelKeepAmountPercent),
+			"keepPercent", int(plan.keepPercent),
 			"critical_percent", int(b.Conf.FuelCriticalPercent))
-	} else if fuelStruct.Price > fuelExpectedPrice { // else if fuelPrice more that expectedPrice then exit
+	case fuelSkipTooExpensive:
 		slog.Info("fuel is too expensive", "type", fuelStruct.FuelType, "price", int(fuelStruct.Price),
 			"expected", int(fuelExpectedPrice))
 
 		return nil
-	} else if amountPrice > b.BudgetMoney.Fuel { // else if amountPrice more than budget then exit
-		slog.Info("not enough money for buying fuel", "type", fuelStruct.FuelType, "need", int(amountPrice),
+	case fuelSkipOverBudget:
+		slog.Info("not enough money for buying fuel", "type", fuelStruct.FuelType, "need", int(plan.cost),
 			"budget", int(b.BudgetMoney.Fuel))
 
 		return nil
 	}
+
+	fuelNeedAmount, amountPrice := plan.amount, plan.cost
+
 	// define fuel amount string for input field
 	fuelNeedAmountString := fmt.Sprintf("%d", int(fuelNeedAmount))
 
@@ -155,4 +154,58 @@ func (b *Bot) buyFuelType(ctx context.Context, fuelStruct *model.Fuel) error {
 	slog.Debug("money after", "AccountBalance", int(b.AccountBalance), "fuelBudget", int(b.BudgetMoney.Fuel))
 
 	return nil
+}
+
+// fuelPlanReason is why planFuelPurchase bought or skipped.
+type fuelPlanReason int
+
+const (
+	// fuelBuyGoodPrice buys because the price is at or below the
+	// configured good price and the purchase fits the fuel budget.
+	fuelBuyGoodPrice fuelPlanReason = iota
+	// fuelBuyCritical buys regardless of price and budget because the
+	// tank is at or below fuel_critical_percent: running dry grounds
+	// every flight, which costs more than expensive fuel.
+	fuelBuyCritical
+	// fuelSkipTooExpensive skips because the price is above the good price.
+	fuelSkipTooExpensive
+	// fuelSkipOverBudget skips because filling up would exceed the budget.
+	fuelSkipOverBudget
+)
+
+// fuelPlan is planFuelPurchase's decision for one fuel type.
+type fuelPlan struct {
+	// amount is how much to buy: enough to fill the tank.
+	amount float64
+	// cost is what amount costs; the game prices fuel per 1000 units.
+	cost float64
+	// keepPercent is how full the tank is now, in percent.
+	keepPercent float64
+	reason      fuelPlanReason
+}
+
+// planFuelPurchase decides whether to fill the tank described by f, given
+// the configured good price, the critical fill level in percent and the
+// remaining fuel budget. A critically low tank is filled at any price;
+// otherwise the price must be good and the cost must fit the budget.
+func planFuelPurchase(f model.Fuel, goodPrice, criticalPercent, budget float64) fuelPlan {
+	plan := fuelPlan{amount: f.Capacity - f.Holding}
+	plan.cost = plan.amount * f.Price / 1000
+
+	if f.Capacity > 0 {
+		plan.keepPercent = f.Holding / f.Capacity * 100
+	}
+
+	switch {
+	case plan.keepPercent <= criticalPercent:
+		plan.reason = fuelBuyCritical
+	case f.Price > goodPrice:
+		plan.reason = fuelSkipTooExpensive
+	case plan.cost > budget:
+		plan.reason = fuelSkipOverBudget
+	default:
+		plan.reason = fuelBuyGoodPrice
+	}
+
+	return plan
 }

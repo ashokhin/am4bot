@@ -1,14 +1,27 @@
-// One-off manual e2e smoke script (not part of the build/test pipeline --
-// see the frontend's proper test setup, if/when one is added). Drives the
-// real running dev server against a real apiserver with Playwright's
-// bundled Chromium, exercising: login, i18n switching, admin user CRUD,
+// End-to-end smoke test, run by CI's "E2E" job against a freshly started
+// apiserver and an empty database. Drives the real UI with Playwright's
+// Chromium, exercising: login, i18n switching, the forced password change
+// (bootstrap admin, new user, admin reset), self-service password change
+// and its current-password check, adding a passkey, admin user CRUD,
 // admin's read-only "all nodes" view, node CRUD (incl. service
 // toggle/duplicate, friendly schedule builder, per-node timezone, the
 // "can't enable until configured" guard), VPN region catalog + selection,
-// logout. Run with: node e2e-smoke.mjs
+// logout.
+//
+// Run with: E2E_ADMIN_PASSWORD=<bootstrap password> npm run e2e:smoke
+//   E2E_ADMIN_PASSWORD  the one-time password apiserver logged when it
+//                       created the bootstrap admin (required)
+//   E2E_BASE_URL        the UI's origin (default http://localhost:5173, the
+//                       dev server); passkeys need apiserver's
+//                       --web.public-origin to equal it
+//   E2E_CHROMIUM        a Chromium binary to use instead of Playwright's own
 import { chromium } from 'playwright'
 
-const BASE = 'http://localhost:5173'
+const BASE = process.env.E2E_BASE_URL ?? 'http://localhost:5173'
+const BOOTSTRAP_ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD
+if (!BOOTSTRAP_ADMIN_PASSWORD) {
+  throw new Error('set E2E_ADMIN_PASSWORD to the bootstrap admin password apiserver logged')
+}
 
 function assert(cond, msg) {
   if (!cond) {
@@ -29,6 +42,33 @@ async function login(page, loginValue, password) {
   await page.fill('#login', loginValue)
   await page.fill('input[type=password]', password)
   await page.click('button[type=submit]')
+  await page.waitForURL((url) => !url.pathname.endsWith('/login'))
+  await skipPasskeyPrompt(page)
+}
+
+// The "add a passkey?" prompt opens after a password sign-in for accounts
+// without one; this run adds its passkey from Settings instead.
+async function skipPasskeyPrompt(page) {
+  const skip = page.getByRole('button', { name: 'Skip' })
+  try {
+    await skip.waitFor({ timeout: 1500 })
+    await skip.click()
+    await skip.waitFor({ state: 'detached' })
+  } catch {
+    // no prompt this time
+  }
+}
+
+// A first sign-in (and the one after an admin reset) lands on the forced
+// password change; temporaryPassword is the one just used to sign in.
+async function completeForcedPasswordChange(page, temporaryPassword, newPassword) {
+  await page.waitForURL('**/change-password')
+  await page.fill('#current-password', temporaryPassword)
+  await page.fill('#new-password', newPassword)
+  await page.fill('#confirm-password', newPassword)
+  await page.click('button[type=submit]')
+  await page.waitForURL((url) => !url.pathname.endsWith('/change-password'))
+  await skipPasskeyPrompt(page)
 }
 
 async function logout(page) {
@@ -36,8 +76,8 @@ async function logout(page) {
   await page.waitForURL('**/login')
 }
 
-const browser = await chromium.launch()
-const page = await browser.newPage()
+const browser = await chromium.launch(process.env.E2E_CHROMIUM ? { executablePath: process.env.E2E_CHROMIUM } : {})
+const page = await browser.newPage({ locale: 'en-US' })
 
 try {
   console.log('1. load /login, default language is English')
@@ -62,9 +102,26 @@ try {
   await page.waitForSelector('[role=alert]')
   assert((await page.textContent('[role=alert]')) === 'Invalid login or password', 'error shown for wrong password')
 
-  console.log('5. correct password logs in -- admin lands on /users, not /nodes (admins have no nodes of their own)')
-  await page.fill('input[type=password]', 'adminpass123')
+  console.log('5. the bootstrap password signs in, but only to the forced password change')
+  await page.fill('input[type=password]', BOOTSTRAP_ADMIN_PASSWORD)
   await page.click('button[type=submit]')
+  await page.waitForURL('**/change-password')
+  assert(page.url().endsWith('/change-password'), 'bootstrap admin is sent to the forced password change')
+  await page.goto(BASE + '/users')
+  await page.waitForURL('**/change-password')
+  assert(page.url().endsWith('/change-password'), 'every other page redirects back until the password is changed')
+
+  console.log('5a. a wrong current password is refused')
+  await page.fill('#current-password', 'not-the-password')
+  await page.fill('#new-password', 'adminpass123')
+  await page.fill('#confirm-password', 'adminpass123')
+  await page.click('button[type=submit]')
+  await page.waitForSelector('text=Current password is incorrect.')
+  assert(true, 'wrong current password rejected on the forced change')
+
+  console.log('5b. after the change, admin lands on /users, not /nodes (admins have no nodes of their own)')
+  await completeForcedPasswordChange(page, BOOTSTRAP_ADMIN_PASSWORD, 'adminpass123')
+  await page.goto(BASE + '/users')
   await page.waitForURL('**/users')
   await page.waitForSelector('h1')
   assert((await page.textContent('h1')) === 'Users', 'admin redirected straight to Users')
@@ -110,9 +167,10 @@ try {
   const adminNodeRows = await page.locator('tr', { hasText: 'user1' }).count()
   assert(adminNodeRows === 2, `admin sees both of user1's auto-created default nodes (got ${adminNodeRows})`)
 
-  console.log('12. non-admin cannot see admin routes -- log out, log in as user1')
+  console.log('12. non-admin cannot see admin routes -- log out, log in as user1 (first sign-in: forced change)')
   await logout(page)
   await login(page, 'user1', 'userpass123')
+  await completeForcedPasswordChange(page, 'userpass123', 'userpass456')
   await page.waitForURL('**/nodes')
   assert(page.url().endsWith('/nodes'), 'non-admin redirected to /nodes after login')
   assert(!(await page.isVisible('aside >> text=Users')), 'non-admin does not see the Users nav link')
@@ -126,7 +184,8 @@ try {
   await page.waitForSelector('table')
   const defaultBadges = await page.locator('text=default').count()
   assert(defaultBadges === 2, `two default-node badges visible (got ${defaultBadges})`)
-  assert(!(await page.isVisible('table button:has-text("Delete")')), 'neither default node has a delete button')
+  const disabledDeletes = await page.locator('table button[aria-disabled=true]:has-text("Delete")').count()
+  assert(disabledDeletes === 2, `both default nodes' delete buttons are marked unavailable (got ${disabledDeletes})`)
   assert(await page.isVisible('td:has-text("player")'), '"player" default node present')
   assert(await page.isVisible('td:has-text("maintenance")'), '"maintenance" default node present')
   const disabledBadges = await page.locator('text=Disabled').count()
@@ -155,7 +214,11 @@ try {
   const fuelEntries = await page.locator('li:has-text("buy_fuel")').count()
   assert(fuelEntries === 2, `duplicating a service adds a second instance to the run order (got ${fuelEntries})`)
 
-  await selectRadixOption(page, 'button[aria-label="Days"]', 'Weekdays only')
+  const weekdays = page.getByRole('button', { name: 'Weekdays', exact: true })
+  if ((await weekdays.count()) === 0) {
+    await page.click('text=Add schedule')
+  }
+  await weekdays.first().click()
   assert(await page.isVisible('#timezone'), 'per-node timezone field present, defaulting to UTC')
   await page.click('button[type=submit]')
   await page.waitForURL('**/nodes')
@@ -203,7 +266,7 @@ try {
 
   console.log('19. user1 picks the region from Settings -- it applies to all of their nodes, not per-node')
   await logout(page)
-  await login(page, 'user1', 'userpass123')
+  await login(page, 'user1', 'userpass456')
   await page.waitForURL('**/nodes')
   await page.click('aside >> text=Settings')
   await page.waitForURL('**/settings')
@@ -237,6 +300,7 @@ try {
   assert(await page.isVisible('text=Delete user'), 'delete user action present')
 
   console.log('22. user detail lists their nodes; clicking one opens the read-only admin node detail page')
+  const userDetailURL = page.url()
   await page.waitForSelector('table td:has-text("player")')
   await page.locator('tr', { hasText: 'player' }).click()
   await page.waitForURL('**/admin/nodes/**')
@@ -245,8 +309,11 @@ try {
   assert(await page.isVisible('text=user1'), 'node detail shows the owner login, not a login/password form')
   assert(!(await page.isVisible('input[name=game_username]')), 'admin node detail has no editable game-login field -- read-only')
   await page.click('button:has-text("Back")')
+  await page.waitForURL('**/admin/nodes')
+  assert(true, 'Back leads to the all-nodes list')
 
   console.log('23. admin resets user1\'s password from the detail page')
+  await page.goto(userDetailURL)
   await page.waitForURL('**/admin/users/**')
   await page.click('text=Reset password')
   await page.waitForSelector('[role=dialog]')
@@ -263,9 +330,10 @@ try {
   await disableSwitch.click()
   await page.waitForSelector('text=Active')
 
-  console.log('25. user1 logs in with the reset password, and their display name / password settings work')
+  console.log('25. user1 logs in with the reset password, must change it, then display name / password settings work')
   await logout(page)
   await login(page, 'user1', 'newuserpass456')
+  await completeForcedPasswordChange(page, 'newuserpass456', 'resetuserpass789')
   await page.waitForURL('**/nodes')
   assert(page.url().endsWith('/nodes'), 'user1 logs in fine with the admin-reset password')
 
@@ -278,13 +346,36 @@ try {
   await page.waitForSelector('[data-sonner-toast]')
   assert(true, 'display name saved')
 
-  console.log('26. user1 changes their own password via Settings')
+  console.log('26. user1 changes their own password via Settings, which needs the current one')
   const pwForm = page.locator('form').nth(1)
-  await pwForm.locator('input[type=password]').nth(0).fill('newuserpass456')
+  await pwForm.locator('input[type=password]').nth(0).fill('not-the-password')
   await pwForm.locator('input[type=password]').nth(1).fill('finaluserpass789')
+  await pwForm.locator('input[type=password]').nth(2).fill('finaluserpass789')
   await pwForm.locator('button[type=submit]').click()
-  await page.waitForSelector('[data-sonner-toast][data-type=success]')
+  await page.waitForSelector('text=Current password is incorrect.')
+  assert(true, 'wrong current password rejected in Settings')
+  await pwForm.locator('input[type=password]').nth(0).fill('resetuserpass789')
+  await pwForm.locator('button[type=submit]').click()
+  await page.waitForSelector('[data-sonner-toast][data-type=success] >> text=Password changed.')
   assert(true, 'password changed via self-service settings')
+
+  console.log('26b. user1 adds a passkey from Settings (virtual authenticator)')
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('WebAuthn.enable')
+  await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true },
+  })
+  await page.fill('input[placeholder="Your account password"]', 'finaluserpass789')
+  await page.getByRole('button', { name: 'Add a passkey' }).click()
+  await page.waitForSelector('text=Never used')
+  assert(true, 'passkey added and listed in Settings')
+
+  console.log('26c. user1 signs in with the passkey')
+  await logout(page)
+  await page.goto(BASE + '/login')
+  await page.click('text=Sign in with a passkey')
+  await page.waitForURL('**/nodes')
+  assert(page.url().endsWith('/nodes'), 'passkey sign-in lands on /nodes')
 
   console.log('27. admin metrics page lets the admin pick a user and see their node tiles')
   await logout(page)
@@ -292,7 +383,8 @@ try {
   await page.waitForURL('**/users')
   await page.click('aside >> text=Metrics')
   await page.waitForURL('**/admin/metrics')
-  assert(await page.isVisible('text=Not configured') || await page.isVisible('[data-testid=admin-metrics-user]'), 'admin metrics page rendered (either "not configured" or a user picker)')
+  await page.waitForSelector('[data-testid=admin-metrics-user]')
+  assert(true, 'admin metrics page rendered with a user picker')
 
   console.log('28. admin deletes user1 -- their nodes go with them')
   await page.click('aside >> text=Users')
