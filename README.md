@@ -405,6 +405,33 @@ You can use the following [Grafana dashboard](https://grafana.com/grafana/dashbo
 
 ![Grafana dashboard](resources/Grafana_dashboard.png?raw=true "Grafana Dashboard Screenshot")
 
+## Development
+
+```bash
+make vet lint test  # go vet, golangci-lint, unit tests with the race detector
+```
+
+Integration tests exercise the control plane against a real Postgres. They
+live behind the `integration` build tag and read the scratch database's DSN
+from `TEST_DATABASE_URL`. Every test drops and recreates that database's
+`public` schema, so never point it at a database you care about:
+
+```bash
+docker run -d --rm --name am4bot-testpg -e POSTGRES_PASSWORD=test \
+  -e POSTGRES_DB=test -p 127.0.0.1:55432:5432 postgres:17-alpine
+
+TEST_DATABASE_URL='postgres://postgres:test@127.0.0.1:55432/test?sslmode=disable' \
+  make test-integration
+
+docker stop am4bot-testpg
+```
+
+The target runs with `-p 1`: every package resets the same database, so
+packages must not run in parallel against it.
+
+The web UI lives in [`web/`](web/README.md): `npm ci`, then `npm run lint`
+and `npm run build` (which type-checks first).
+
 ## Known Issues
 
 - During the maintenance operations, the "Modification" function chooses only the last `N` aircraft from the list of aircraft eligible for modification,

@@ -6,6 +6,10 @@ version: "2"
 
 run:
   timeout: 5m
+  # Lint the Postgres-backed integration tests too; they are otherwise
+  # invisible to every build without this tag.
+  build-tags:
+    - integration
 
 linters:
   default: none

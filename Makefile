@@ -30,7 +30,7 @@ else
 $(error OS is unsupported)
 endif
 
-.PHONY: all
+.PHONY: all clean format vet lint test test-integration build release
 all: clean format vet lint test build
 
 clean:
@@ -56,7 +56,17 @@ lint:
 
 test:
 	@echo ">> testing code"
-	@go test ./... -count=1
+	@go test -race ./... -count=1
+
+# Needs TEST_DATABASE_URL pointing at a scratch Postgres database; see the
+# README's Development section.
+test-integration:
+	@echo ">> running integration tests"
+	@if [ -z "$${TEST_DATABASE_URL}" ]; then \
+		echo "TEST_DATABASE_URL is not set; see the README's Development section"; \
+		exit 1; \
+	fi
+	@go test -tags integration -race -p 1 ./... -count=1
 
 build:
 	@echo ">> building binaries"
