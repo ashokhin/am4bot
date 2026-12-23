@@ -12,7 +12,6 @@ package api
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -26,6 +25,7 @@ import (
 	"github.com/ashokhin/am4bot/internal/auth"
 	"github.com/ashokhin/am4bot/internal/secrets"
 	"github.com/ashokhin/am4bot/internal/store"
+	"github.com/ashokhin/am4bot/internal/store/storetest"
 )
 
 // testServer builds a fresh Server (fresh database, fresh keys) and
@@ -47,22 +47,7 @@ func testServer(t *testing.T) (*httptest.Server, *client) {
 func testServerWithDeps(t *testing.T) (*httptest.Server, *client, *store.Store, *secrets.Encryptor) {
 	t.Helper()
 
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set, skipping integration test")
-	}
-
-	// pgx's driver is registered (as "pgx") by store's blank import of
-	// pgx/v5/stdlib, transitively - reuse it directly here just to drop
-	// the schema before Store re-applies migrations from scratch.
-	rawDB, err := sql.Open("pgx", dsn)
-	if err != nil {
-		t.Fatalf("sql.Open() error = %v", err)
-	}
-	if _, err := rawDB.Exec(`DROP TABLE IF EXISTS node_operations, nodes, vpn_configs, vpn_regions, vpn_provider_credentials, prometheus_settings, login_ban_events, login_attempts, login_bans, passkeys, users, schema_migrations CASCADE`); err != nil {
-		t.Fatalf("resetting schema: %v", err)
-	}
-	rawDB.Close()
+	dsn := storetest.FreshDSN(t)
 
 	st, err := store.Open(context.Background(), dsn)
 	if err != nil {

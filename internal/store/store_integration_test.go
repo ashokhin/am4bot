@@ -13,17 +13,16 @@ package store
 import (
 	"context"
 	"errors"
-	"os"
 	"testing"
+
+	"github.com/ashokhin/am4bot/internal/store/storetest"
 )
 
 func openTestStore(t *testing.T) *Store {
 	t.Helper()
 
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set, skipping integration test")
-	}
+	// start each test from a clean slate
+	dsn := storetest.FreshDSN(t)
 
 	s, err := Open(context.Background(), dsn)
 	if err != nil {
@@ -32,19 +31,7 @@ func openTestStore(t *testing.T) *Store {
 
 	t.Cleanup(func() { s.Close() })
 
-	// start each test from a clean slate
-	if _, err := s.db.Exec(`DROP TABLE IF EXISTS node_operations, nodes, vpn_configs, vpn_regions, vpn_provider_credentials, prometheus_settings, login_ban_events, login_attempts, login_bans, passkeys, users, schema_migrations CASCADE`); err != nil {
-		t.Fatalf("resetting schema: %v", err)
-	}
-
-	s2, err := Open(context.Background(), dsn)
-	if err != nil {
-		t.Fatalf("re-opening Store after reset: %v", err)
-	}
-
-	t.Cleanup(func() { s2.Close() })
-
-	return s2
+	return s
 }
 
 func TestUserCreateAndLookup(t *testing.T) {

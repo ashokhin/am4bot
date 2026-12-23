@@ -4,31 +4,19 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/ashokhin/am4bot/internal/store"
+	"github.com/ashokhin/am4bot/internal/store/storetest"
 )
 
 func openTestStoreForSD(t *testing.T) *store.Store {
 	t.Helper()
 
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set, skipping integration test")
-	}
-
-	rawDB, err := sql.Open("pgx", dsn)
-	if err != nil {
-		t.Fatalf("sql.Open() error = %v", err)
-	}
-	if _, err := rawDB.Exec(`DROP TABLE IF EXISTS node_operations, nodes, vpn_configs, vpn_regions, vpn_provider_credentials, prometheus_settings, login_ban_events, login_attempts, login_bans, users, schema_migrations CASCADE`); err != nil {
-		t.Fatalf("resetting schema: %v", err)
-	}
-	rawDB.Close()
+	dsn := storetest.FreshDSN(t)
 
 	st, err := store.Open(context.Background(), dsn)
 	if err != nil {
