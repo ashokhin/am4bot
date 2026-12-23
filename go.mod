@@ -2,6 +2,8 @@ module github.com/ashokhin/am4bot
 
 go 1.27
 
+toolchain go1.27.5
+
 require (
 	github.com/alecthomas/kingpin/v2 v2.4.0
 	github.com/chromedp/cdproto v0.161.1
