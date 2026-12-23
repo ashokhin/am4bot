@@ -7,7 +7,7 @@ toolchain go1.27.5
 require (
 	github.com/alecthomas/kingpin/v2 v2.4.0
 	github.com/chromedp/cdproto v0.162.3
-	github.com/chromedp/chromedp v0.24.3
+	github.com/chromedp/chromedp v0.24.8
 	github.com/creasty/defaults v1.11.0
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/golang-jwt/jwt/v5 v5.4.0
