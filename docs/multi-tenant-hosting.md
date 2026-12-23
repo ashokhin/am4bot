@@ -92,6 +92,12 @@ password. Repeated failed logins ban a login only from the IP the failures
 came from, so nobody can lock another user out by guessing at their
 login.
 
+State-changing API requests from another site are refused (Go's
+`http.CrossOriginProtection`, checking the browser's `Sec-Fetch-Site` and
+`Origin` headers), on top of the session cookie's `SameSite=Lax`. When
+`--web.public-origin` is set, that origin is trusted explicitly, so a
+reverse proxy that rewrites the `Host` header keeps working.
+
 ### Admin
 
 - Creates/disables/deletes user accounts, resets a user's password (never

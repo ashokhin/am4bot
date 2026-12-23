@@ -858,13 +858,14 @@ func (s *Server) handleSetPrometheusSettings(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	if _, err := url.ParseRequestURI(req.URL); err != nil {
-		writeError(w, http.StatusBadRequest, "url must be an absolute URL")
+	prometheusURL, err := normalizePrometheusURL(req.URL)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 
 		return
 	}
 
-	settings, err := s.store.SetPrometheusSettings(r.Context(), req.URL)
+	settings, err := s.store.SetPrometheusSettings(r.Context(), prometheusURL)
 	if err != nil {
 		slog.Error("setting prometheus settings", "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to set prometheus settings")
@@ -874,6 +875,24 @@ func (s *Server) handleSetPrometheusSettings(w http.ResponseWriter, r *http.Requ
 
 	s.audit(r, "set_prometheus_settings", settings.URL)
 	writeJSON(w, http.StatusOK, prometheusSettingsResponse{Configured: true, URL: settings.URL})
+}
+
+// normalizePrometheusURL checks raw is an http(s) base URL that the
+// query helpers can append "/api/v1/query" to, and strips any trailing
+// slash so that append never produces a double slash. A query string or
+// fragment is refused: it would end up in the middle of every request
+// URL and silently break all metrics queries.
+func normalizePrometheusURL(raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return "", fmt.Errorf("url must be an absolute http or https URL")
+	}
+
+	if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return "", fmt.Errorf("url must not contain a query string or fragment")
+	}
+
+	return strings.TrimRight(raw, "/"), nil
 }
 
 // defaultMetricsHTTPClient is a short-timeout client for the Prometheus

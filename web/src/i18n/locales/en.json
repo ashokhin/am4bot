@@ -420,7 +420,8 @@
     },
     "errors": {
       "loadFailed": "Failed to load Prometheus settings.",
-      "saveFailed": "Failed to save the Prometheus URL."
+      "saveFailed": "Failed to save the Prometheus URL.",
+      "invalidUrl": "Enter an http or https address without a query string, e.g. http://prometheus:9090."
     }
   }
 }

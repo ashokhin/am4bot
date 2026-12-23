@@ -7,6 +7,7 @@
 package api
 
 import (
+	"fmt"
 	"io/fs"
 	"net"
 	"net/http"
@@ -263,7 +264,36 @@ func NewServer(st *store.Store, tokens *auth.TokenManager, enc *secrets.Encrypto
 	rootMux.HandleFunc("GET /readyz", s.handleReadyz)
 	rootMux.Handle("/", prefixedHandler)
 
-	return wrap(rootMux), wrap(internalMux), nil
+	csrf, err := newCrossOriginProtection(opts.PublicOrigin)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return wrap(csrf.Handler(rootMux)), wrap(internalMux), nil
+}
+
+// newCrossOriginProtection rejects state-changing browser requests that
+// come from another site (CSRF), using the Sec-Fetch-Site and Origin
+// headers every current browser sends. This is a second layer on top of
+// the session cookie's SameSite=Lax: Lax alone still lets a sibling
+// subdomain, or a site that can make the browser send a same-site
+// request, ride the session. publicOrigin, when set, is trusted
+// explicitly so a reverse proxy that rewrites the Host header doesn't
+// make the app's own pages look cross-origin. Requests without either
+// header (curl, the integration tests) are not browser requests and pass.
+func newCrossOriginProtection(publicOrigin string) (*http.CrossOriginProtection, error) {
+	c := http.NewCrossOriginProtection()
+	if publicOrigin != "" {
+		if err := c.AddTrustedOrigin(publicOrigin); err != nil {
+			return nil, fmt.Errorf("trusting public origin %q: %w", publicOrigin, err)
+		}
+	}
+
+	c.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusForbidden, "cross-origin request rejected")
+	}))
+
+	return c, nil
 }
 
 // sessionCookieName is the httpOnly cookie the session token travels in.

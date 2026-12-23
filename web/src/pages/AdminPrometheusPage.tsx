@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { ApiError } from '../api/client'
 import { metricsApi } from '../api/metrics'
 import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
@@ -37,9 +38,10 @@ export function AdminPrometheusPage() {
     try {
       const s = await metricsApi.setPrometheusSettings({ url })
       setConfigured(s.configured)
+      if (s.url) setUrl(s.url)
       toast.success(t('metricsAdmin.saved'))
-    } catch {
-      setError(t('metricsAdmin.errors.saveFailed'))
+    } catch (err) {
+      setError(t(err instanceof ApiError && err.status === 400 ? 'metricsAdmin.errors.invalidUrl' : 'metricsAdmin.errors.saveFailed'))
     } finally {
       setSubmitting(false)
     }

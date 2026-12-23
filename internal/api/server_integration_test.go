@@ -630,7 +630,12 @@ func TestPrometheusSettingsAdminOnlyAndMetricsEndpoint(t *testing.T) {
 		t.Fatalf("setting a malformed prometheus url status = %d, want 400", resp.StatusCode)
 	}
 
-	resp, body = admin.do(t, "PUT", "/api/admin/prometheus", setPrometheusSettingsRequest{URL: "http://127.0.0.1:1"})
+	resp, _ = admin.do(t, "PUT", "/api/admin/prometheus", setPrometheusSettingsRequest{URL: "http://127.0.0.1:1/?x=1"})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("setting a prometheus url with a query string status = %d, want 400", resp.StatusCode)
+	}
+
+	resp, body = admin.do(t, "PUT", "/api/admin/prometheus", setPrometheusSettingsRequest{URL: "http://127.0.0.1:1/"})
 	if resp.StatusCode != http.StatusOK || body["configured"] != true {
 		t.Fatalf("admin setting prometheus url status = %d %v, want 200 configured:true", resp.StatusCode, body)
 	}

@@ -224,3 +224,50 @@ func TestFailedLoginsFromOneIPDontLockTheOwnerOut(t *testing.T) {
 		t.Fatalf("owner from another IP status = %d, want 200 (not locked out by the attacker)", resp.StatusCode)
 	}
 }
+
+func TestCrossSiteRequestsAreRejected(t *testing.T) {
+	f := newSecurityFixture(t, func(*ServerOptions) {})
+
+	crossSite := map[string]map[string]string{
+		"Sec-Fetch-Site cross-site": {"Sec-Fetch-Site": "cross-site"},
+		"Sec-Fetch-Site same-site":  {"Sec-Fetch-Site": "same-site"},
+		"foreign Origin":            {"Origin": "https://attacker.example"},
+	}
+	for name, headers := range crossSite {
+		f.user.headers = headers
+
+		resp, body := f.user.do(t, "PUT", "/api/me/password", setPasswordRequest{CurrentPassword: "userpass123", NewPassword: "attackerpass1"})
+		if resp.StatusCode != http.StatusForbidden || body["error"] != "cross-origin request rejected" {
+			t.Errorf("%s: password change status = %d %v, want 403 cross-origin request rejected", name, resp.StatusCode, body)
+		}
+
+		if resp, _ := f.user.do(t, "POST", "/api/auth/logout", nil); resp.StatusCode != http.StatusForbidden {
+			t.Errorf("%s: logout status = %d, want 403", name, resp.StatusCode)
+		}
+
+		// Reads stay allowed: they change nothing.
+		if resp, _ := f.user.do(t, "GET", "/api/me", nil); resp.StatusCode != http.StatusOK {
+			t.Errorf("%s: GET /api/me status = %d, want 200", name, resp.StatusCode)
+		}
+	}
+
+	// The app's own pages send same-origin requests, which pass.
+	f.user.headers = map[string]string{"Sec-Fetch-Site": "same-origin", "Origin": f.base}
+
+	resp, _ := f.user.do(t, "PUT", "/api/me/password", setPasswordRequest{CurrentPassword: "userpass123", NewPassword: "userpass456"})
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("same-origin password change status = %d, want 204", resp.StatusCode)
+	}
+}
+
+func TestPublicOriginIsTrustedBehindAHostRewritingProxy(t *testing.T) {
+	f := newSecurityFixture(t, func(o *ServerOptions) { o.PublicOrigin = "https://bot.example" })
+
+	// A reverse proxy that rewrites Host leaves the browser's Origin
+	// pointing at the public hostname, not the one the server sees.
+	f.user.headers = map[string]string{"Origin": "https://bot.example"}
+
+	if resp, _ := f.user.do(t, "PUT", "/api/me/display-name", map[string]string{"display_name": "Someone"}); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("request from the configured public origin status = %d, want 204", resp.StatusCode)
+	}
+}

@@ -420,7 +420,8 @@
     },
     "errors": {
       "loadFailed": "Не удалось загрузить настройки Prometheus.",
-      "saveFailed": "Не удалось сохранить URL Prometheus."
+      "saveFailed": "Не удалось сохранить URL Prometheus.",
+      "invalidUrl": "Укажите адрес http или https без query-строки, например http://prometheus:9090."
     }
   }
 }
