@@ -47,7 +47,7 @@ COPY --from=web-build /src/web/dist internal/webui/dist
 RUN CGO_ENABLED=0 go build -o /out/apiserver ./cmd/apiserver \
     && CGO_ENABLED=0 go build -o /out/orchestrator ./cmd/orchestrator
 
-FROM alpine:3.24.4
+FROM alpine:3.25.1
 
 # docker-cli-compose provides the `docker compose` subcommand orchestrator
 # shells out to (see cmd/orchestrator/reconciler.go); harmless for
