@@ -31,6 +31,8 @@ type Server struct {
 	opts       ServerOptions
 	httpClient *http.Client
 	loginGuard *LoginGuard
+	// metrics is apiserver's own Prometheus registry, see controlPlaneMetrics.
+	metrics *controlPlaneMetrics
 	// webAuthn and webAuthnSess are nil when ServerOptions.PublicOrigin is
 	// empty - every passkey handler checks for that and answers 503
 	// rather than nil-dereferencing, see requirePasskeysEnabled.
@@ -114,6 +116,7 @@ func NewServer(st *store.Store, tokens *auth.TokenManager, enc *secrets.Encrypto
 		opts:       opts,
 		httpClient: defaultMetricsHTTPClient(),
 		loginGuard: NewLoginGuard(st),
+		metrics:    newControlPlaneMetrics(st),
 	}
 
 	if opts.PublicOrigin != "" {
@@ -231,6 +234,11 @@ func NewServer(st *store.Store, tokens *auth.TokenManager, enc *secrets.Encrypto
 	// orchestrator provisioning a node, not that node's own ambot
 	// container.
 	internalMux.HandleFunc("GET /internal/nodes/{id}/provision", s.requireOrchestrator(s.handleInternalGetNodeProvision))
+
+	// apiserver's own Prometheus metrics (queue depth, logins, process
+	// stats - see controlPlaneMetrics). Unauthenticated like any scrape
+	// target, which is why it lives on the internal listener only.
+	internalMux.Handle("GET /metrics", s.metrics.handler())
 
 	wrap := func(h http.Handler) http.Handler {
 		return withRequestLogging(withSecurityHeaders(withRecover(h)))

@@ -508,6 +508,26 @@ scrape_configs:
         refresh_interval: 30s
 ```
 
+### Control-plane metrics
+
+apiserver serves its own metrics at `/metrics` on the **internal**
+listener (`:8081`), never the public one, and the bundled Prometheus
+scrapes it as the `am4bot-controlplane` job:
+
+| Metric | Meaning |
+|---|---|
+| `am4bot_controlplane_node_operations{status}` | Node operations per status (finished ones within the retention window). |
+| `am4bot_controlplane_oldest_pending_operation_age_seconds` | Age of the oldest pending operation; keeps growing when no orchestrator drains the queue. |
+| `am4bot_controlplane_logins_total{method,result}` | Sign-ins by `password`/`passkey` and `success`/`failure`/`banned`. |
+| `am4bot_controlplane_active_login_bans{key_type}` | Login bans in force. |
+| `am4bot_controlplane_users{state}`, `am4bot_controlplane_nodes{state}` | Accounts and nodes by state. |
+| `am4bot_controlplane_stats_scrape_success` | `0` when the database-backed gauges above could not be read. |
+
+Plus the usual `go_*` and `process_*` metrics. `prometheus/alerts.yml`
+fires `Am4botControlPlaneDown`, `Am4botOperationQueueStuck` (oldest
+pending operation over 10 minutes) and
+`Am4botControlPlaneDatabaseUnreadable` from these.
+
 ## Health and readiness checks
 
 `apiserver` exposes two unauthenticated endpoints on its **public**

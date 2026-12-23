@@ -93,6 +93,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			"ban_key_type", ban.KeyType, "reason", ban.Reason, "unban_at", ban.UnbanAt)
 		w.Header().Set("Retry-After", fmt.Sprint(int(time.Until(ban.UnbanAt).Seconds())))
 		writeError(w, http.StatusTooManyRequests, "too many failed attempts -- try again later")
+		s.metrics.countLogin(loginMethodPassword, loginResultBanned)
 
 		return
 	}
@@ -106,6 +107,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	fail := func() {
 		slog.Warn("failed login attempt", "login", req.Login, "ip", maskIP(ip), "user_agent", ua)
+		s.metrics.countLogin(loginMethodPassword, loginResultFailure)
 		s.loginGuard.RecordFailure(r.Context(), ip, req.Login)
 
 		if err := s.store.RecordLoginAttempt(r.Context(), req.Login, false, ip, ua); err != nil {
@@ -155,6 +157,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.loginGuard.RecordSuccess(ip, req.Login)
+	s.metrics.countLogin(loginMethodPassword, loginResultSuccess)
 
 	if err := s.store.RecordLoginAttempt(r.Context(), req.Login, true, ip, ua); err != nil {
 		slog.Error("recording login attempt", "error", err)

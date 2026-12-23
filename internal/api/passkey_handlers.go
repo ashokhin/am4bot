@@ -367,12 +367,14 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		slog.Warn("finishing passkey login", "error", err)
 		writeError(w, http.StatusUnauthorized, "passkey login failed")
+		s.metrics.countLogin(loginMethodPasskey, loginResultFailure)
 
 		return
 	}
 
 	if resolved == nil || resolved.DisabledAt != nil {
 		writeError(w, http.StatusUnauthorized, "passkey login failed")
+		s.metrics.countLogin(loginMethodPasskey, loginResultFailure)
 
 		return
 	}
@@ -396,6 +398,8 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 
 		return
 	}
+
+	s.metrics.countLogin(loginMethodPasskey, loginResultSuccess)
 
 	ip := s.clientIP(r)
 	ua := r.UserAgent()

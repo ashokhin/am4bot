@@ -66,3 +66,40 @@ groups:
             but the exporter is still reporting that same stale next-run time -- it hasn't
             advanced to a later trigger. The process may be stuck or have exited without
             restarting.
+
+      # The control plane itself: apiserver unreachable, or node changes
+      # piling up because no orchestrator is draining the queue (crashed,
+      # stopped, or wedged on one docker compose run).
+      - alert: Am4botControlPlaneDown
+        expr: up{job="am4bot-controlplane"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "apiserver's metrics endpoint is unreachable"
+          description: >-
+            Prometheus hasn't been able to scrape apiserver's internal listener for at
+            least 5 minutes. The UI and every node's config endpoint are probably down too.
+
+      - alert: Am4botOperationQueueStuck
+        expr: am4bot_controlplane_oldest_pending_operation_age_seconds > 600
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "node operations have been waiting {{ $value | humanizeDuration }}"
+          description: >-
+            The oldest pending node operation is over 10 minutes old, so node changes are
+            not being applied. Check that the orchestrator container is running and look
+            at its logs.
+
+      - alert: Am4botControlPlaneDatabaseUnreadable
+        expr: am4bot_controlplane_stats_scrape_success == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "apiserver can't read its database for /metrics"
+          description: >-
+            apiserver is up but its database-backed metrics have failed for 5 minutes;
+            the database is likely unreachable or overloaded.

@@ -111,6 +111,7 @@ func testServerWithOptions(t *testing.T, adjust func(*ServerOptions)) (*httptest
 	}
 	combined := http.NewServeMux()
 	combined.Handle("/internal/", internalHandler)
+	combined.Handle("/metrics", internalHandler)
 	combined.Handle("/", publicHandler)
 	srv := httptest.NewServer(combined)
 	t.Cleanup(srv.Close)

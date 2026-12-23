@@ -28,3 +28,9 @@ scrape_configs:
       - files:
           - /var/lib/am4bot/prometheus-sd/targets.json
         refresh_interval: 30s
+
+  # apiserver's own metrics (queue depth, sign-ins, process stats), on its
+  # INTERNAL listener: same compose network, never the public one.
+  - job_name: am4bot-controlplane
+    static_configs:
+      - targets: ["apiserver:8081"]
