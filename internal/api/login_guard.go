@@ -33,6 +33,19 @@ const (
 	maxIPTotalFailedAttempts = 2 * maxFailedLoginAttempts
 )
 
+// failureCounterTTL is how long a login's or an IP's in-memory failure
+// counters survive without a new failure before they are forgotten.
+// Logins and IPs are attacker-chosen keys (any string can be tried as a
+// login, and an IPv6 attacker can rotate through a whole /64), so without
+// expiry the counters would grow without bound. A day is far longer than
+// any scripted attack waits between attempts, so this only ever forgives
+// a stale, abandoned streak.
+const failureCounterTTL = 24 * time.Hour
+
+// counterSweepInterval is how often RecordFailure scans the counters for
+// entries older than failureCounterTTL.
+const counterSweepInterval = 10 * time.Minute
+
 const (
 	banKeyTypeIP    = "ip"
 	banKeyTypeLogin = "login"
@@ -79,7 +92,9 @@ const (
 // in-progress (not yet banned) count back to zero; acceptable at this
 // project's scale, where apiserver restarts are rare and this exists to
 // stop scripted brute-forcing, not to survive an adversarial
-// restart-timing attack.
+// restart-timing attack. Counters also expire after failureCounterTTL
+// without a new failure, which keeps their memory bounded (see that
+// constant's doc comment).
 //
 // The client IP comes from Server.clientIP (see client_ip.go): the direct
 // peer's address, or - only for a peer listed in --web.trusted-proxies --
@@ -101,6 +116,15 @@ type LoginGuard struct {
 	// included (unlike ipFailedLogins's distinct-login set) - compared
 	// against maxIPTotalFailedAttempts. See that constant's doc comment.
 	ipTotalFailures map[string]int
+	// loginLastFailure[login] and ipLastFailure[ip] record each key's most
+	// recent failure, so sweepStaleLocked can drop counters that have sat
+	// idle for failureCounterTTL.
+	loginLastFailure map[string]time.Time
+	ipLastFailure    map[string]time.Time
+	// lastSweep is when sweepStaleLocked last scanned the counters.
+	lastSweep time.Time
+	// now returns the current time; replaced in tests.
+	now func() time.Time
 }
 
 // NewLoginGuard creates a LoginGuard backed by st. Active bans are read
@@ -108,10 +132,13 @@ type LoginGuard struct {
 // separate load step, unlike the earlier JSON-file design this replaced.
 func NewLoginGuard(st *store.Store) *LoginGuard {
 	return &LoginGuard{
-		store:           st,
-		loginFailures:   make(map[string]int),
-		ipFailedLogins:  make(map[string]map[string]struct{}),
-		ipTotalFailures: make(map[string]int),
+		store:            st,
+		loginFailures:    make(map[string]int),
+		ipFailedLogins:   make(map[string]map[string]struct{}),
+		ipTotalFailures:  make(map[string]int),
+		loginLastFailure: make(map[string]time.Time),
+		ipLastFailure:    make(map[string]time.Time),
+		now:              time.Now,
 	}
 }
 
@@ -145,6 +172,10 @@ func (g *LoginGuard) Check(ctx context.Context, ip, login string) (store.LoginBa
 // bumps the IP's distinct-failed-logins set (login-guessing case) --
 // see LoginGuard's doc comment for why these never trigger each other.
 func (g *LoginGuard) RecordFailure(ctx context.Context, ip, login string) {
+	g.mu.Lock()
+	g.sweepStaleLocked()
+	g.mu.Unlock()
+
 	if login != "" {
 		g.bumpLogin(ctx, login)
 	}
@@ -157,6 +188,7 @@ func (g *LoginGuard) RecordFailure(ctx context.Context, ip, login string) {
 func (g *LoginGuard) bumpLogin(ctx context.Context, login string) {
 	g.mu.Lock()
 	g.loginFailures[login]++
+	g.loginLastFailure[login] = g.now()
 	count := g.loginFailures[login]
 
 	if count < maxFailedLoginAttempts {
@@ -165,7 +197,7 @@ func (g *LoginGuard) bumpLogin(ctx context.Context, login string) {
 		return
 	}
 
-	g.loginFailures[login] = 0
+	g.forgetLoginLocked(login)
 	g.mu.Unlock()
 
 	g.createBan(ctx, banKeyTypeLogin, login, login,
@@ -191,6 +223,7 @@ func (g *LoginGuard) bumpIP(ctx context.Context, ip, login string) {
 	distinctCount := len(set)
 
 	g.ipTotalFailures[ip]++
+	g.ipLastFailure[ip] = g.now()
 	totalCount := g.ipTotalFailures[ip]
 
 	var reason string
@@ -206,8 +239,7 @@ func (g *LoginGuard) bumpIP(ctx context.Context, ip, login string) {
 		return
 	}
 
-	delete(g.ipFailedLogins, ip)
-	delete(g.ipTotalFailures, ip)
+	g.forgetIPLocked(ip)
 	g.mu.Unlock()
 
 	g.createBan(ctx, banKeyTypeIP, ip, maskIP(ip), reason)
@@ -243,9 +275,8 @@ func (g *LoginGuard) RecordSuccess(ip, login string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
-	delete(g.loginFailures, login)
-	delete(g.ipFailedLogins, ip)
-	delete(g.ipTotalFailures, ip)
+	g.forgetLoginLocked(login)
+	g.forgetIPLocked(ip)
 }
 
 // UnlockLogin lifts an active login-type ban early (admin action - see
@@ -285,14 +316,51 @@ func (g *LoginGuard) unlock(ctx context.Context, keyType, key, unlockedByLogin s
 
 	g.mu.Lock()
 	if keyType == banKeyTypeLogin {
-		delete(g.loginFailures, key)
+		g.forgetLoginLocked(key)
 	} else {
-		delete(g.ipFailedLogins, key)
-		delete(g.ipTotalFailures, key)
+		g.forgetIPLocked(key)
 	}
 	g.mu.Unlock()
 
 	return nil
+}
+
+// forgetLoginLocked drops every counter kept for login. g.mu must be held.
+func (g *LoginGuard) forgetLoginLocked(login string) {
+	delete(g.loginFailures, login)
+	delete(g.loginLastFailure, login)
+}
+
+// forgetIPLocked drops every counter kept for ip. g.mu must be held.
+func (g *LoginGuard) forgetIPLocked(ip string) {
+	delete(g.ipFailedLogins, ip)
+	delete(g.ipTotalFailures, ip)
+	delete(g.ipLastFailure, ip)
+}
+
+// sweepStaleLocked forgets every login and IP whose last failure is older
+// than failureCounterTTL, at most once per counterSweepInterval so a burst
+// of failures doesn't rescan the maps on every request. g.mu must be held.
+func (g *LoginGuard) sweepStaleLocked() {
+	now := g.now()
+	if now.Sub(g.lastSweep) < counterSweepInterval {
+		return
+	}
+
+	g.lastSweep = now
+	cutoff := now.Add(-failureCounterTTL)
+
+	for login, last := range g.loginLastFailure {
+		if last.Before(cutoff) {
+			g.forgetLoginLocked(login)
+		}
+	}
+
+	for ip, last := range g.ipLastFailure {
+		if last.Before(cutoff) {
+			g.forgetIPLocked(ip)
+		}
+	}
 }
 
 func isNotFound(err error) bool {
