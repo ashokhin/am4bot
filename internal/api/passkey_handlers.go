@@ -45,6 +45,17 @@ func (s *Server) loadWebAuthnUser(r *http.Request, u *store.User) (webAuthnUser,
 // stolen later can't be turned into a permanent credential.
 const recentSignInWindow = 5 * time.Minute
 
+// passkeyAuthenticatorSelection asks for a discoverable (resident)
+// credential. Sign-in is usernameless (BeginDiscoverableLogin), which only
+// finds discoverable credentials: without this a security key would
+// register a credential that can never be used to sign in. Platform
+// passkeys are discoverable anyway, which is why this went unnoticed.
+var passkeyAuthenticatorSelection = protocol.AuthenticatorSelection{
+	ResidentKey:        protocol.ResidentKeyRequirementRequired,
+	RequireResidentKey: protocol.ResidentKeyRequired(),
+	UserVerification:   protocol.VerificationPreferred,
+}
+
 // passkeyRegisterBeginRequest is POST /api/me/passkeys/register/begin's
 // optional body: the account password, required once the session is
 // older than recentSignInWindow.
@@ -98,7 +109,10 @@ func (s *Server) handlePasskeyRegisterBegin(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	creation, session, err := s.webAuthn.BeginRegistration(wu)
+	creation, session, err := s.webAuthn.BeginRegistration(wu,
+		webauthn.WithAuthenticatorSelection(passkeyAuthenticatorSelection),
+		webauthn.WithExclusions(webauthn.Credentials(wu.WebAuthnCredentials()).CredentialDescriptors()),
+	)
 	if err != nil {
 		slog.Error("beginning passkey registration", "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to start registration")

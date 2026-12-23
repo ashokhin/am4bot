@@ -271,3 +271,23 @@ func TestPublicOriginIsTrustedBehindAHostRewritingProxy(t *testing.T) {
 		t.Fatalf("request from the configured public origin status = %d, want 204", resp.StatusCode)
 	}
 }
+
+// Sign-in is usernameless, so a passkey is only usable if the
+// authenticator stores it as a discoverable credential; registration has
+// to ask for that, or a security key registers a passkey that can never
+// sign in.
+func TestPasskeyRegistrationRequiresADiscoverableCredential(t *testing.T) {
+	f := newSecurityFixture(t, func(o *ServerOptions) { o.PublicOrigin = "http://localhost" })
+
+	resp, body := f.user.do(t, "POST", "/api/me/passkeys/register/begin", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("passkey begin status = %d, want 200", resp.StatusCode)
+	}
+
+	publicKey, _ := body["publicKey"].(map[string]any)
+	selection, _ := publicKey["authenticatorSelection"].(map[string]any)
+
+	if selection["residentKey"] != "required" || selection["requireResidentKey"] != true {
+		t.Fatalf("authenticatorSelection = %v, want residentKey required", selection)
+	}
+}
