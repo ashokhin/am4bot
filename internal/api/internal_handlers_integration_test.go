@@ -166,3 +166,43 @@ func TestInternalConfigEndpointRejectsNodeWithNoToken(t *testing.T) {
 		t.Fatalf("status = %d, want 401", resp.StatusCode)
 	}
 }
+
+// Rows written before validateExtraConfig rejected reserved keys may still
+// carry them; the node's own columns and the fixed metrics address must
+// win over whatever such a row's extra_config says.
+func TestInternalConfigColumnsOverrideExtraConfig(t *testing.T) {
+	srv, _, st, enc := testServerWithDeps(t)
+
+	n := mustCreateNodeWithToken(t, st, enc, "node-secret-token")
+
+	legacy := json.RawMessage(`{"username":"someone-else","URL":"https://attacker.example/","cron_schedules":["bogus"],"prometheus_address":":1","fuel_critical_percent":7}`)
+	if _, err := st.UpdateNode(context.Background(), n.UserID, n.ID, store.UpdateNodeParams{ExtraConfig: &legacy}); err != nil {
+		t.Fatalf("UpdateNode() error = %v", err)
+	}
+
+	resp := getInternalConfigByID(t, srv.URL, n.ID, "node-secret-token")
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+
+	var cfg config.Config
+	if err := json.NewDecoder(resp.Body).Decode(&cfg); err != nil {
+		t.Fatalf("decoding config: %v", err)
+	}
+
+	if cfg.User != "player1" || cfg.Url != "https://www.airlinemanager.com/" {
+		t.Fatalf("User/Url = %q/%q, want the node's own columns", cfg.User, cfg.Url)
+	}
+	if len(cfg.CronSchedules) != 1 || cfg.CronSchedules[0] != "0 8 * * 1-5" {
+		t.Fatalf("CronSchedules = %v, want the node's own column", cfg.CronSchedules)
+	}
+	if cfg.PrometheusAddress != nodeMetricsAddress {
+		t.Fatalf("PrometheusAddress = %q, want %q", cfg.PrometheusAddress, nodeMetricsAddress)
+	}
+	// Non-reserved tuning keys still apply.
+	if cfg.FuelCriticalPercent != 7 {
+		t.Fatalf("FuelCriticalPercent = %v, want 7 from extra_config", cfg.FuelCriticalPercent)
+	}
+}

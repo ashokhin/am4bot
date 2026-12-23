@@ -12,10 +12,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"syscall"
 	"time"
 
@@ -134,10 +136,17 @@ func run() error {
 // again). If ctx is cancelled partway through the batch, the operations
 // not started yet go back to the queue instead of being failed.
 func (r *reconciler) pollOnce(ctx context.Context, limit int) int {
-	if n, err := r.store.RequeueStaleOperations(ctx, r.staleOperationAge()); err != nil {
+	requeued, abandoned, err := r.store.RequeueStaleOperations(ctx, r.staleOperationAge())
+	if err != nil {
 		slog.Error("requeueing stale operations", "error", err)
-	} else if n > 0 {
-		slog.Warn("requeued operations left running by a previous orchestrator process", "count", n)
+	}
+
+	if requeued > 0 {
+		slog.Warn("requeued operations left running by a previous orchestrator process", "count", requeued)
+	}
+
+	if abandoned > 0 {
+		slog.Error("gave up on operations that kept stopping their orchestrator process", "count", abandoned, "max_attempts", store.MaxOperationAttempts)
 	}
 
 	ops, err := r.store.ClaimPendingOperations(ctx, limit)
@@ -190,10 +199,9 @@ func (r *reconciler) releaseOperations(ctx context.Context, ops []store.NodeOper
 }
 
 // processOperation runs one claimed operation to completion and records
-// its outcome. Panics inside an op_type handler would otherwise take down
-// the whole poll loop for every other node - not a concern here since
-// nothing below panics on bad input, only returns errors, but worth
-// calling out as the reason op_type handlers must keep it that way.
+// its outcome. A panic inside an op_type handler is recovered by
+// runOperation and recorded as that operation's failure, so one bad
+// operation can't take down the poll loop for every other node.
 func (r *reconciler) processOperation(ctx context.Context, op store.NodeOperation) {
 	// NodeID is a *int64 (NULL once a node row is deleted); slog would
 	// print the pointer's address, so log the id itself, or nothing.
@@ -244,10 +252,19 @@ func (r *reconciler) processOperation(ctx context.Context, op store.NodeOperatio
 
 // runOperation dispatches op to its op_type handler under
 // operationTimeout, so a hung docker daemon fails one operation instead
-// of stalling the whole queue.
-func (r *reconciler) runOperation(ctx context.Context, op store.NodeOperation) error {
+// of stalling the whole queue. A panic in the handler is returned as an
+// error; the stack goes to the log only, never into the stored
+// error_message.
+func (r *reconciler) runOperation(ctx context.Context, op store.NodeOperation) (err error) {
 	opCtx, cancel := context.WithTimeout(ctx, r.operationTimeout)
 	defer cancel()
+
+	defer func() {
+		if p := recover(); p != nil {
+			slog.Error("operation handler panicked", "op_id", op.ID, "op_type", op.OpType, "panic", p, "stack", string(debug.Stack()))
+			err = errors.New("internal error: operation handler panicked")
+		}
+	}()
 
 	switch op.OpType {
 	case store.OpReconcile:

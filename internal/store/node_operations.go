@@ -102,7 +102,7 @@ func (s *Store) ClaimPendingOperations(ctx context.Context, limit int) ([]NodeOp
 		}
 
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE node_operations SET status = $1, updated_at = now() WHERE id = ANY($2)`,
+			`UPDATE node_operations SET status = $1, attempts = attempts + 1, updated_at = now() WHERE id = ANY($2)`,
 			StatusRunning, ids,
 		); err != nil {
 			return nil, fmt.Errorf("marking operations running: %w", err)
@@ -147,15 +147,18 @@ func (s *Store) FinishOperation(ctx context.Context, id int64, succeeded bool, e
 // picks them up again. For operations an orchestrator claimed but was
 // interrupted before finishing, e.g. by a shutdown signal: they never
 // failed, so recording them as failed would silently drop the change
-// they carry. Only rows still marked running are touched, so releasing
-// an operation that has already finished is a no-op.
+// they carry. The claim is given back too, so the interruption doesn't
+// count toward MaxOperationAttempts. Only rows still marked running are
+// touched, so releasing an operation that has already finished is a
+// no-op.
 func (s *Store) ReleaseOperations(ctx context.Context, ids []int64) error {
 	if len(ids) == 0 {
 		return nil
 	}
 
 	if _, err := s.db.ExecContext(ctx,
-		`UPDATE node_operations SET status = $1, updated_at = now() WHERE id = ANY($2) AND status = $3`,
+		`UPDATE node_operations SET status = $1, attempts = GREATEST(attempts - 1, 0), updated_at = now()
+		 WHERE id = ANY($2) AND status = $3`,
 		StatusPending, ids, StatusRunning,
 	); err != nil {
 		return fmt.Errorf("releasing operations %v: %w", ids, err)
@@ -164,27 +167,47 @@ func (s *Store) ReleaseOperations(ctx context.Context, ids []int64) error {
 	return nil
 }
 
-// RequeueStaleOperations puts every operation that has been running for
-// longer than olderThan back to pending and returns how many it moved.
-// This recovers operations orphaned by an orchestrator process that died
-// without a chance to finish or release them (a crash, SIGKILL, host
-// reboot). olderThan must comfortably exceed the longest time a healthy
-// orchestrator can spend on one operation, or a slow but live operation
-// would be handed to a second process while the first is still on it.
-func (s *Store) RequeueStaleOperations(ctx context.Context, olderThan time.Duration) (int64, error) {
-	res, err := s.db.ExecContext(ctx,
-		`UPDATE node_operations SET status = $1, updated_at = now()
-		 WHERE status = $2 AND updated_at < now() - make_interval(secs => $3)`,
-		StatusPending, StatusRunning, olderThan.Seconds(),
-	)
-	if err != nil {
-		return 0, fmt.Errorf("requeueing stale operations: %w", err)
+// MaxOperationAttempts is how many times an operation may be claimed
+// before RequeueStaleOperations gives up on it. Each orphaned claim means
+// an orchestrator process died mid-operation; three in a row points at
+// the operation itself, not bad luck.
+const MaxOperationAttempts = 3
+
+// abandonedOperationMessage is the error_message RequeueStaleOperations
+// records on an operation it gives up on.
+var abandonedOperationMessage = fmt.Sprintf(
+	"abandoned: the orchestrator processing it stopped without finishing %d times in a row", MaxOperationAttempts)
+
+// RequeueStaleOperations recovers operations orphaned by an orchestrator
+// process that died without a chance to finish or release them (a crash,
+// SIGKILL, host reboot): every operation running for longer than
+// olderThan goes back to pending, or is marked failed if it has already
+// been claimed MaxOperationAttempts times. It returns how many it
+// requeued and how many it failed. olderThan must comfortably exceed the
+// longest time a healthy orchestrator can spend on one operation, or a
+// slow but live operation would be handed to a second process while the
+// first is still on it.
+func (s *Store) RequeueStaleOperations(ctx context.Context, olderThan time.Duration) (requeued, abandoned int64, err error) {
+	var counts struct {
+		Requeued  int64 `db:"requeued"`
+		Abandoned int64 `db:"abandoned"`
 	}
 
-	n, err := res.RowsAffected()
-	if err != nil {
-		return 0, fmt.Errorf("requeueing stale operations: %w", err)
+	if err := s.db.GetContext(ctx, &counts, `
+		WITH stale AS (
+			UPDATE node_operations
+			SET status        = CASE WHEN attempts >= $4 THEN $5 ELSE $1 END,
+			    error_message = CASE WHEN attempts >= $4 THEN $6 ELSE error_message END,
+			    updated_at    = now()
+			WHERE status = $2 AND updated_at < now() - make_interval(secs => $3)
+			RETURNING status
+		)
+		SELECT count(*) FILTER (WHERE status = $1) AS requeued,
+		       count(*) FILTER (WHERE status = $5) AS abandoned
+		FROM stale
+	`, StatusPending, StatusRunning, olderThan.Seconds(), MaxOperationAttempts, StatusFailed, abandonedOperationMessage); err != nil {
+		return 0, 0, fmt.Errorf("requeueing stale operations: %w", err)
 	}
 
-	return n, nil
+	return counts.Requeued, counts.Abandoned, nil
 }

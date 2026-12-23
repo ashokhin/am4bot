@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/robfig/cron/v3"
@@ -63,17 +65,44 @@ func validateTimezone(tz string) error {
 // broken navigation once a node with alliance_stats enabled actually runs.
 var allianceIDPattern = regexp.MustCompile(`^\d+$`)
 
-// validateExtraConfig checks the handful of nodes.extra_config fields
-// that need more than "is it valid JSON" - everything else in there is
-// opaque to apiserver (see internal_handlers.go's doc comment: it's
-// merged on top of config.Config's defaults only when ambot itself fetches
-// it), so this deliberately only unmarshals the one field it validates,
-// via a minimal local struct, rather than needing to know
-// config.Config's entire shape. A raw of nil/empty is valid (no
-// extra_config at all).
+// reservedExtraConfigKeys are config.Config's JSON keys that extra_config
+// may not set: the node's own validated columns (game credentials,
+// services, schedule, timeout) and the in-container metrics address the
+// orchestrator's port mapping depends on. buildNodeConfig overrides them
+// anyway; rejecting them up front tells the caller instead of silently
+// ignoring what they sent.
+var reservedExtraConfigKeys = []string{
+	"url", "username", "password", "services", "cron_schedules",
+	"cron_jitter_seconds", "timeout_seconds", "prometheus_address",
+}
+
+// validateExtraConfig checks nodes.extra_config: it must be a JSON object,
+// must not set any of reservedExtraConfigKeys, and alliance_ids must be
+// numeric. Everything else in there is opaque to apiserver (see
+// internal_handlers.go's doc comment: it's merged on top of
+// config.Config's defaults only when ambot itself fetches it), so this
+// deliberately doesn't need to know config.Config's entire shape. A raw
+// of nil/empty is valid (no extra_config at all).
+//
+// Keys are compared case-insensitively because encoding/json matches
+// object keys to struct fields that way: "URL" would set Config.Url just
+// as "url" does.
 func validateExtraConfig(raw json.RawMessage) error {
 	if len(raw) == 0 {
 		return nil
+	}
+
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return errors.New("invalid extra_config: must be a JSON object")
+	}
+
+	for key := range fields {
+		for _, reserved := range reservedExtraConfigKeys {
+			if strings.EqualFold(key, reserved) {
+				return fmt.Errorf("extra_config may not set %q; use the node's own field instead", key)
+			}
+		}
 	}
 
 	var parsed struct {
@@ -87,6 +116,31 @@ func validateExtraConfig(raw json.RawMessage) error {
 		if !allianceIDPattern.MatchString(id) {
 			return fmt.Errorf("extra_config.alliance_ids entry %q is not a numeric alliance ID", id)
 		}
+	}
+
+	return nil
+}
+
+// maxTimeoutSeconds bounds timeout_seconds: an hour is far beyond any
+// real bot run, while still catching typos like an extra zero or two.
+const maxTimeoutSeconds = 3600
+
+// validateTimeoutSeconds checks a node's per-run timeout is positive and
+// at most maxTimeoutSeconds.
+func validateTimeoutSeconds(seconds int) error {
+	if seconds <= 0 || seconds > maxTimeoutSeconds {
+		return fmt.Errorf("timeout_seconds must be between 1 and %d", maxTimeoutSeconds)
+	}
+
+	return nil
+}
+
+// validateGameURL checks game_url is an absolute http(s) URL, the only
+// kind the bot's browser can sensibly log in at.
+func validateGameURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return fmt.Errorf("game_url %q must be an absolute http or https URL", raw)
 	}
 
 	return nil
@@ -227,12 +281,29 @@ func (s *Server) handleCreateNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := validateGameURL(req.GameURL); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+
+		return
+	}
+
+	if err := validateTimeoutSeconds(req.TimeoutSeconds); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+
+		return
+	}
+
 	if req.Timezone == "" {
 		req.Timezone = "UTC"
 	} else if err := validateTimezone(req.Timezone); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 
 		return
+	}
+
+	// An explicit JSON null means "no extra config", same as omitting it.
+	if string(req.ExtraConfig) == "null" {
+		req.ExtraConfig = nil
 	}
 
 	if err := validateExtraConfig(req.ExtraConfig); err != nil {
@@ -431,6 +502,22 @@ func (s *Server) handleUpdateNode(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "cron_jitter_seconds must be >= 0")
 
 		return
+	}
+
+	if req.GameURL != nil {
+		if err := validateGameURL(*req.GameURL); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+
+			return
+		}
+	}
+
+	if req.TimeoutSeconds != nil {
+		if err := validateTimeoutSeconds(*req.TimeoutSeconds); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+
+			return
+		}
 	}
 
 	if req.Timezone != nil {

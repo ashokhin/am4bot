@@ -146,14 +146,18 @@ func newWebAuthnSessions() *webAuthnSessions {
 // put stores data under key for webAuthnSessionTTL. It reports false,
 // storing nothing, when maxWebAuthnSessions unexpired ceremonies are
 // already in progress; replacing an existing key is always allowed.
+// Expired entries are only swept once the store is full, so a put costs
+// O(1) until then and the map never exceeds the cap either way.
 func (s *webAuthnSessions) put(key string, data *webauthn.SessionData) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.evictExpiredLocked()
-
 	if _, exists := s.byKey[key]; !exists && len(s.byKey) >= maxWebAuthnSessions {
-		return false
+		s.evictExpiredLocked()
+
+		if len(s.byKey) >= maxWebAuthnSessions {
+			return false
+		}
 	}
 
 	s.byKey[key] = webAuthnSessionEntry{data: *data, expires: time.Now().Add(webAuthnSessionTTL)}
@@ -178,10 +182,10 @@ func (s *webAuthnSessions) take(key string) (webauthn.SessionData, bool) {
 	return entry.data, true
 }
 
-// evictExpiredLocked sweeps stale entries on every put, piggybacking on
-// traffic that already holds the lock rather than running a separate
-// goroutine/ticker just to garbage-collect what's usually a handful of
-// in-flight ceremonies at most.
+// evictExpiredLocked sweeps stale entries when put finds the store full,
+// piggybacking on traffic that already holds the lock rather than running
+// a separate goroutine/ticker. take discards whatever it finds expired,
+// so stale entries left behind until then are never served.
 func (s *webAuthnSessions) evictExpiredLocked() {
 	now := time.Now()
 	for k, e := range s.byKey {

@@ -98,11 +98,20 @@ func (s *Server) nodeTokenMatches(n *store.Node, presented string) bool {
 	return subtle.ConstantTimeCompare([]byte(stored), []byte(presented)) == 1
 }
 
+// nodeMetricsAddress is where a hosted ambot serves its metrics inside its
+// container: the orchestrator publishes container port 9150 (see
+// cmd/orchestrator/compose.go), so nothing else may move it.
+const nodeMetricsAddress = ":9150"
+
 // buildNodeConfig assembles the config.Config a node's ambot container
-// should run with: package defaults, then the node's dedicated columns,
-// then its extra_config JSON overlaid on top (only the fields extra_config
-// actually sets are changed - see config.Config's doc comment and
-// TestJSONRoundTripAppliesDefaultsThenOverlay).
+// should run with: package defaults, then its extra_config JSON overlaid
+// on top (only the fields extra_config actually sets are changed - see
+// config.Config's doc comment and
+// TestJSONRoundTripAppliesDefaultsThenOverlay), then the node's dedicated
+// columns and nodeMetricsAddress. Those come last so extra_config can never
+// override a validated column or the metrics port, whatever it holds
+// (validateExtraConfig rejects such keys on write, but rows written
+// before it did are still served correctly).
 func (s *Server) buildNodeConfig(n *store.Node) (*config.Config, error) {
 	var cfg config.Config
 	if err := defaults.Set(&cfg); err != nil {
@@ -114,6 +123,12 @@ func (s *Server) buildNodeConfig(n *store.Node) (*config.Config, error) {
 		return nil, err
 	}
 
+	if len(n.ExtraConfig) > 0 {
+		if err := json.Unmarshal(n.ExtraConfig, &cfg); err != nil {
+			return nil, err
+		}
+	}
+
 	cfg.Url = n.GameURL
 	cfg.User = n.GameUsername
 	cfg.Password = gamePassword
@@ -121,12 +136,7 @@ func (s *Server) buildNodeConfig(n *store.Node) (*config.Config, error) {
 	cfg.CronSchedules = []string(n.CronSchedules)
 	cfg.CronJitterSeconds = n.CronJitterSeconds
 	cfg.TimeoutSeconds = n.TimeoutSeconds
-
-	if len(n.ExtraConfig) > 0 {
-		if err := json.Unmarshal(n.ExtraConfig, &cfg); err != nil {
-			return nil, err
-		}
-	}
+	cfg.PrometheusAddress = nodeMetricsAddress
 
 	return &cfg, nil
 }

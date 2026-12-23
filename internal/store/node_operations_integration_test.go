@@ -279,12 +279,12 @@ func TestRequeueStaleOperationsOnlyTouchesOldRunningOnes(t *testing.T) {
 		t.Fatalf("backdating operations: %v", err)
 	}
 
-	n2, err := s.RequeueStaleOperations(ctx, 30*time.Minute)
+	requeued, abandoned, err := s.RequeueStaleOperations(ctx, 30*time.Minute)
 	if err != nil {
 		t.Fatalf("RequeueStaleOperations() error = %v", err)
 	}
-	if n2 != 1 {
-		t.Fatalf("RequeueStaleOperations() = %d, want 1", n2)
+	if requeued != 1 || abandoned != 0 {
+		t.Fatalf("RequeueStaleOperations() = %d requeued, %d abandoned; want 1, 0", requeued, abandoned)
 	}
 
 	reclaimed, err := s.ClaimPendingOperations(ctx, 10)
@@ -293,5 +293,74 @@ func TestRequeueStaleOperationsOnlyTouchesOldRunningOnes(t *testing.T) {
 	}
 	if len(reclaimed) != 1 || reclaimed[0].ID != stale.ID {
 		t.Fatalf("reclaimed = %+v, want only the stale operation %d (fresh one is %d)", reclaimed, stale.ID, fresh.ID)
+	}
+}
+
+// An operation whose orchestrator keeps dying on it is failed once it has
+// been claimed MaxOperationAttempts times, while claims handed back by a
+// graceful shutdown don't count toward that limit.
+func TestRequeueStaleOperationsAbandonsRepeatedlyOrphanedOnes(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+
+	n := mustCreateNodeForOps(t, s)
+
+	op, err := s.EnqueueOperation(ctx, n.ID, OpReconcile, nil)
+	if err != nil {
+		t.Fatalf("EnqueueOperation() error = %v", err)
+	}
+
+	orphan := func() {
+		t.Helper()
+
+		if _, err := s.ClaimPendingOperations(ctx, 10); err != nil {
+			t.Fatalf("ClaimPendingOperations() error = %v", err)
+		}
+		if _, err := s.db.ExecContext(ctx,
+			`UPDATE node_operations SET updated_at = now() - interval '1 hour' WHERE id = $1`, op.ID,
+		); err != nil {
+			t.Fatalf("backdating operation: %v", err)
+		}
+	}
+
+	// A shutdown-interrupted claim, given back: must not count.
+	if _, err := s.ClaimPendingOperations(ctx, 10); err != nil {
+		t.Fatalf("ClaimPendingOperations() error = %v", err)
+	}
+	if err := s.ReleaseOperations(ctx, []int64{op.ID}); err != nil {
+		t.Fatalf("ReleaseOperations() error = %v", err)
+	}
+
+	for attempt := 1; attempt < MaxOperationAttempts; attempt++ {
+		orphan()
+
+		requeued, abandoned, err := s.RequeueStaleOperations(ctx, 30*time.Minute)
+		if err != nil {
+			t.Fatalf("RequeueStaleOperations() error = %v", err)
+		}
+		if requeued != 1 || abandoned != 0 {
+			t.Fatalf("attempt %d: %d requeued, %d abandoned; want 1, 0", attempt, requeued, abandoned)
+		}
+	}
+
+	orphan()
+
+	requeued, abandoned, err := s.RequeueStaleOperations(ctx, 30*time.Minute)
+	if err != nil {
+		t.Fatalf("RequeueStaleOperations() error = %v", err)
+	}
+	if requeued != 0 || abandoned != 1 {
+		t.Fatalf("final attempt: %d requeued, %d abandoned; want 0, 1", requeued, abandoned)
+	}
+
+	var status string
+	var errMsg *string
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT status, error_message FROM node_operations WHERE id = $1`, op.ID,
+	).Scan(&status, &errMsg); err != nil {
+		t.Fatalf("reading operation: %v", err)
+	}
+	if status != StatusFailed || errMsg == nil || *errMsg != abandonedOperationMessage {
+		t.Fatalf("abandoned operation = status %q, error %v; want failed with the abandonment message", status, errMsg)
 	}
 }

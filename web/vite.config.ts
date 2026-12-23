@@ -14,6 +14,21 @@ export default defineConfig({
       '@': path.resolve(dirname, './src'),
     },
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        // Third-party code changes far less often than the app itself, so
+        // keeping it in its own chunks lets browsers reuse their cached
+        // copy across app releases.
+        codeSplitting: {
+          groups: [
+            { name: 'react', test: /node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/ },
+            { name: 'ui-vendor', test: /node_modules[\\/](@radix-ui|@floating-ui|lucide-react|sonner|i18next|react-i18next)/ },
+          ],
+        },
+      },
+    },
+  },
   server: {
     proxy: {
       // dev-only convenience: forwards to apiserver so the browser sees
