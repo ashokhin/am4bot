@@ -122,10 +122,15 @@ export function AdvancedSettingsSection({
   }
 
   // Resync from value ONLY when it changed for a reason other than our
-  // own last onChange echoing back (e.g. switching to a different node) --
-  // comparing the committed array against what allianceIdsText itself
-  // would currently parse to tells the two cases apart.
-  useEffect(() => {
+  // own last onChange echoing back (e.g. switching to a different node).
+  // Comparing the committed array against what allianceIdsText itself
+  // would currently parse to tells the two cases apart. Done during render
+  // (React's "adjust state when a prop changes" pattern) rather than in an
+  // effect, so the input never shows a stale value for one frame.
+  const [syncedAllianceIds, setSyncedAllianceIds] = useState(value.alliance_ids)
+  if (value.alliance_ids !== syncedAllianceIds) {
+    setSyncedAllianceIds(value.alliance_ids)
+
     const parsedFromText = allianceIdsText
       .split(',')
       .map((s) => s.trim())
@@ -135,11 +140,7 @@ export function AdvancedSettingsSection({
     if (JSON.stringify(parsedFromText) !== JSON.stringify(incoming)) {
       setAllianceIdsText(incoming.join(', '))
     }
-    // Deliberately only watching value.alliance_ids, not allianceIdsText
-    // itself - this effect exists to catch EXTERNAL changes, not to run
-    // on every local keystroke.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value.alliance_ids])
+  }
 
   function setBudget(key: 'fuel' | 'maintenance' | 'marketing', v: number | undefined) {
     onChange({ ...value, budget_percent: { ...value.budget_percent, [key]: v } })

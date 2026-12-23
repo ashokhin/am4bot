@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useEffectEvent } from 'react'
 
 // 20s - roughly matches a typical Prometheus scrape interval; polling
 // faster wouldn't surface new data any sooner, since the underlying
@@ -28,15 +28,14 @@ export function usePolling(fn: () => void, deps: React.DependencyList) {
   // Always call the LATEST fn, even though the interval itself is only
   // ever (re)created when deps change - avoids either a stale closure
   // or restarting the timer (and losing its phase) on every render.
-  const fnRef = useRef(fn)
-  fnRef.current = fn
+  const tick = useEffectEvent(fn)
 
   useEffect(() => {
     let intervalId: ReturnType<typeof setInterval> | undefined
 
     function start() {
       if (intervalId !== undefined) return
-      intervalId = setInterval(() => fnRef.current(), POLL_INTERVAL_MS)
+      intervalId = setInterval(() => tick(), POLL_INTERVAL_MS)
     }
 
     function stop() {
@@ -48,12 +47,12 @@ export function usePolling(fn: () => void, deps: React.DependencyList) {
       if (document.hidden) {
         stop()
       } else {
-        fnRef.current()
+        tick()
         start()
       }
     }
 
-    fnRef.current()
+    tick()
 
     if (!document.hidden) {
       start()
@@ -65,6 +64,6 @@ export function usePolling(fn: () => void, deps: React.DependencyList) {
       stop()
       document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps - deps is the caller's own explicit list, not fn itself (see fnRef above)
+    // eslint-disable-next-line react-hooks/exhaustive-deps - deps is the caller's own explicit list, not fn itself (see tick above)
   }, deps)
 }

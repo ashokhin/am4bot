@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, Route, Routes } from 'react-router-dom'
-import { AuthProvider } from './auth/AuthContext'
+import { AuthProvider } from './auth/AuthProvider'
 import { AdminRoute } from './components/AdminRoute'
 import { Layout } from './components/Layout'
 import { NonAdminRoute } from './components/NonAdminRoute'
