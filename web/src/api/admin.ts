@@ -3,6 +3,7 @@ import type {
   AdminNodeView,
   AdminUserDetail,
   AdminUserListEntry,
+  AuditPage,
   CreateUserRequest,
   ResetUserPasswordRequest,
   SetNodeLogLevelRequest,
@@ -26,4 +27,6 @@ export const adminApi = {
   updateAllNodes: () => api.post<UpdateAllNodesResponse>('/api/admin/nodes/update-all'),
   getNode: (id: number) => api.get<AdminNodeView>(`/api/admin/nodes/${id}`),
   setNodeLogLevel: (id: number, req: SetNodeLogLevelRequest) => api.put<void>(`/api/admin/nodes/${id}/log-level`, req),
+  // Newest first; pass the previous page's next_before to page further back.
+  listAuditEvents: (before = 0) => api.get<AuditPage>(`/api/admin/audit${before ? `?before=${before}` : ''}`),
 }

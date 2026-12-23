@@ -546,7 +546,7 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.audit(r, "delete_user", id.String())
+	s.auditNamed(r, "delete_user", id.String(), u.Login)
 	w.WriteHeader(http.StatusNoContent)
 }
 

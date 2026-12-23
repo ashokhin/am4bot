@@ -54,7 +54,8 @@
     "adminPrometheus": "Prometheus",
     "logout": "Выйти",
     "signedInAs": "Вы вошли как {{name}}",
-    "openMenu": "Открыть меню"
+    "openMenu": "Открыть меню",
+    "audit": "Журнал аудита"
   },
   "users": {
     "title": "Пользователи",
@@ -422,6 +423,43 @@
       "loadFailed": "Не удалось загрузить настройки Prometheus.",
       "saveFailed": "Не удалось сохранить URL Prometheus.",
       "invalidUrl": "Укажите адрес http или https без query-строки, например http://prometheus:9090."
+    }
+  },
+  "audit": {
+    "title": "Журнал аудита",
+    "empty": "Изменений пока нет.",
+    "loadMore": "Показать более ранние",
+    "admin": "админ",
+    "node": "узел #{{id}}",
+    "table": {
+      "time": "Время",
+      "actor": "Кто",
+      "action": "Действие",
+      "target": "Объект",
+      "ip": "IP"
+    },
+    "errors": {
+      "loadFailed": "Не удалось загрузить журнал аудита."
+    },
+    "actions": {
+      "change_own_password": "Сменил свой пароль",
+      "create_node": "Создал узел",
+      "create_user": "Создал пользователя",
+      "create_vpn_region": "Добавил регион VPN",
+      "delete_node": "Удалил узел",
+      "delete_user": "Удалил пользователя",
+      "delete_vpn_region": "Удалил регион VPN",
+      "disable_user": "Отключил пользователя",
+      "enable_user": "Включил пользователя",
+      "reset_user_password": "Сбросил пароль",
+      "set_display_name": "Сменил отображаемое имя",
+      "set_my_vpn_region": "Выбрал регион VPN",
+      "set_node_log_level": "Сменил уровень логов узла",
+      "set_prometheus_settings": "Сменил адрес Prometheus",
+      "set_vpn_provider_credentials": "Сменил аккаунт VPN-провайдера",
+      "unlock_user": "Снял блокировку входа",
+      "update_all_nodes": "Обновил все узлы",
+      "update_node": "Изменил узел"
     }
   }
 }

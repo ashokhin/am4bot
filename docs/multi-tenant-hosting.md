@@ -98,6 +98,11 @@ State-changing API requests from another site are refused (Go's
 `--web.public-origin` is set, that origin is trusted explicitly, so a
 reverse proxy that rewrites the `Host` header keeps working.
 
+Every change made through the API (creating or disabling users, editing
+nodes, password changes, VPN and Prometheus settings...) is written to
+apiserver's log as an `audit` line and kept in the `audit_events` table,
+which admins can read on the **Audit log** page.
+
 ### Admin
 
 - Creates/disables/deletes user accounts, resets a user's password (never
@@ -583,6 +588,7 @@ still point at bare `/healthz`/`/readyz`, not the prefixed path.
 | `--prometheus-port-range-end` | | | `9299` | End (inclusive) of that range. |
 | `--retention.login-history-days` | `RETENTION_LOGIN_HISTORY_DAYS` | | `90` | Days to keep sign-in history (login attempts, past bans) shown on the admin's user page. Checked hourly; `0` keeps it forever. Expired bans and sessions are always deleted. |
 | `--retention.operations-days` | `RETENTION_OPERATIONS_DAYS` | | `30` | Days to keep finished (succeeded or failed) node operations. Pending and running ones are the orchestrator's queue and are never deleted. `0` keeps them forever. |
+| `--retention.audit-days` | `RETENTION_AUDIT_DAYS` | | `365` | Days to keep the audit log (every change made through the API: who, what, on what, from which IP), shown on the admin's Audit log page. `0` keeps it forever. |
 
 ### `orchestrator`
 

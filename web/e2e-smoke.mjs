@@ -386,6 +386,13 @@ try {
   await page.waitForSelector('[data-testid=admin-metrics-user]')
   assert(true, 'admin metrics page rendered with a user picker')
 
+  console.log('27b. the audit log shows who changed what, newest first')
+  await page.click('aside >> text=Audit log')
+  await page.waitForURL('**/admin/audit')
+  await page.waitForSelector('tr:has-text("Reset password"):has-text("user1")')
+  assert(true, "admin's password reset of user1 is in the audit log")
+  assert(await page.isVisible('tr:has-text("Changed own password")'), "user1's own password change is in the audit log too")
+
   console.log('28. admin deletes user1 -- their nodes go with them')
   await page.click('aside >> text=Users')
   await page.waitForURL('**/users')

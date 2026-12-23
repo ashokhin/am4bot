@@ -54,7 +54,8 @@
     "adminPrometheus": "Prometheus",
     "logout": "Log out",
     "signedInAs": "Signed in as {{name}}",
-    "openMenu": "Open menu"
+    "openMenu": "Open menu",
+    "audit": "Audit log"
   },
   "users": {
     "title": "Users",
@@ -422,6 +423,43 @@
       "loadFailed": "Failed to load Prometheus settings.",
       "saveFailed": "Failed to save the Prometheus URL.",
       "invalidUrl": "Enter an http or https address without a query string, e.g. http://prometheus:9090."
+    }
+  },
+  "audit": {
+    "title": "Audit log",
+    "empty": "No changes recorded yet.",
+    "loadMore": "Load older",
+    "admin": "admin",
+    "node": "node #{{id}}",
+    "table": {
+      "time": "Time",
+      "actor": "Who",
+      "action": "Action",
+      "target": "Target",
+      "ip": "IP"
+    },
+    "errors": {
+      "loadFailed": "Failed to load the audit log."
+    },
+    "actions": {
+      "change_own_password": "Changed own password",
+      "create_node": "Created node",
+      "create_user": "Created user",
+      "create_vpn_region": "Added VPN region",
+      "delete_node": "Deleted node",
+      "delete_user": "Deleted user",
+      "delete_vpn_region": "Deleted VPN region",
+      "disable_user": "Disabled user",
+      "enable_user": "Enabled user",
+      "reset_user_password": "Reset password",
+      "set_display_name": "Changed display name",
+      "set_my_vpn_region": "Chose VPN region",
+      "set_node_log_level": "Changed node log level",
+      "set_prometheus_settings": "Changed Prometheus URL",
+      "set_vpn_provider_credentials": "Changed VPN provider account",
+      "unlock_user": "Unlocked sign-in",
+      "update_all_nodes": "Updated all nodes",
+      "update_node": "Updated node"
     }
   }
 }

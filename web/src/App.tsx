@@ -10,6 +10,7 @@ import { LoginPage } from './pages/LoginPage'
 
 // Every page except the login screen loads on first visit, so signing in
 // doesn't download the charting library and admin screens up front.
+const AdminAuditPage = lazy(() => import('./pages/AdminAuditPage').then((m) => ({ default: m.AdminAuditPage })))
 const AdminMetricsPage = lazy(() => import('./pages/AdminMetricsPage').then((m) => ({ default: m.AdminMetricsPage })))
 const AdminNodeDetailPage = lazy(() => import('./pages/AdminNodeDetailPage').then((m) => ({ default: m.AdminNodeDetailPage })))
 const AdminNodesPage = lazy(() => import('./pages/AdminNodesPage').then((m) => ({ default: m.AdminNodesPage })))
@@ -96,6 +97,14 @@ export function App() {
               element={
                 <AdminRoute>
                   <AdminUserDetailPage />
+                </AdminRoute>
+              }
+            />
+            <Route
+              path="/admin/audit"
+              element={
+                <AdminRoute>
+                  <AdminAuditPage />
                 </AdminRoute>
               }
             />

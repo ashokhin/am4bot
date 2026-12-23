@@ -259,6 +259,6 @@ func (s *Server) handleSetMyVPNRegion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.audit(r, "set_my_vpn_region", strconv.FormatInt(userID, 10))
+	s.audit(r, "set_my_vpn_region", claimsFromContext(r.Context()).UserUUID.String())
 	w.WriteHeader(http.StatusNoContent)
 }

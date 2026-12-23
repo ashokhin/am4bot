@@ -301,3 +301,27 @@ export interface PrometheusSettingsStatus {
 export interface SetPrometheusSettingsRequest {
   url: string
 }
+
+/** One recorded change - see internal/store/audit.go's AuditEvent. */
+export interface AuditEvent {
+  id: number
+  created_at: string
+  actor_uuid: string
+  actor_login: string
+  actor_role: 'admin' | 'user'
+  /** snake_case verb, e.g. "disable_user" - see internal/api's audit() call sites. */
+  action: string
+  /** what was acted on: an account uuid, a node id, ... or "" */
+  target: string
+  ip: string
+  /** login of the account target names, captured when recorded; "" if target isn't an account */
+  target_login: string
+  /** whether that account still exists */
+  target_exists: boolean
+}
+
+/** GET /api/admin/audit's response; next_before is 0 on the last page. */
+export interface AuditPage {
+  events: AuditEvent[]
+  next_before: number
+}

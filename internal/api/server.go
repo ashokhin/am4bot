@@ -204,6 +204,7 @@ func NewServer(st *store.Store, tokens *auth.TokenManager, enc *secrets.Encrypto
 	// Balance-over-time chart - see balanceMetric/queryBalanceRange's doc
 	// comments in metrics_handlers.go.
 	publicMux.HandleFunc("GET /api/metrics/balance", s.requireNonAdminUser(s.handleGetMetricsBalance))
+	publicMux.HandleFunc("GET /api/admin/audit", s.requireAdmin(s.handleListAuditEvents))
 	publicMux.HandleFunc("GET /api/admin/prometheus", s.requireAdmin(s.handleGetPrometheusSettings))
 	publicMux.HandleFunc("PUT /api/admin/prometheus", s.requireAdmin(s.handleSetPrometheusSettings))
 	// Admin's own metrics view: any user's nodes, picked by uuid - see

@@ -17,6 +17,9 @@ type RetentionPolicy struct {
 	// failed. Pending and running operations are never pruned: they are
 	// the orchestrator's work queue.
 	FinishedOperations time.Duration
+	// AuditLog bounds audit_events, the admin-facing trail of every
+	// change made through the API.
+	AuditLog time.Duration
 }
 
 // PruneResult counts the rows one PruneHistory call deleted, per table.
@@ -26,11 +29,12 @@ type PruneResult struct {
 	ExpiredLoginBans   int64
 	FinishedOperations int64
 	ExpiredSessions    int64
+	AuditEvents        int64
 }
 
 // Total is the number of rows deleted across every table.
 func (r PruneResult) Total() int64 {
-	return r.LoginAttempts + r.LoginBanEvents + r.ExpiredLoginBans + r.FinishedOperations + r.ExpiredSessions
+	return r.LoginAttempts + r.LoginBanEvents + r.ExpiredLoginBans + r.FinishedOperations + r.ExpiredSessions + r.AuditEvents
 }
 
 // PruneHistory deletes history older than policy allows, plus login bans
@@ -59,6 +63,14 @@ func (s *Store) PruneHistory(ctx context.Context, policy RetentionPolicy) (Prune
 		if err := s.prune(ctx, &res.FinishedOperations, "finished node operations",
 			`DELETE FROM node_operations WHERE status IN ('succeeded', 'failed') AND updated_at < now() - make_interval(secs => $1)`,
 			policy.FinishedOperations.Seconds()); err != nil {
+			return res, err
+		}
+	}
+
+	if policy.AuditLog > 0 {
+		if err := s.prune(ctx, &res.AuditEvents, "audit events",
+			`DELETE FROM audit_events WHERE created_at < now() - make_interval(secs => $1)`,
+			policy.AuditLog.Seconds()); err != nil {
 			return res, err
 		}
 	}

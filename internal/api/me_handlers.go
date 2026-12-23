@@ -4,7 +4,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"strconv"
 
 	"github.com/ashokhin/am4bot/internal/auth"
 	"github.com/ashokhin/am4bot/internal/store"
@@ -122,7 +121,7 @@ func (s *Server) handleSetMyDisplayName(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	s.audit(r, "set_display_name", strconv.FormatInt(userID, 10))
+	s.audit(r, "set_display_name", claimsFromContext(r.Context()).UserUUID.String())
 	w.WriteHeader(http.StatusNoContent)
 }
 

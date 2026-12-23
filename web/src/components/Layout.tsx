@@ -1,4 +1,4 @@
-import { LogOutIcon, MenuIcon, RadioIcon, ServerIcon, SettingsIcon, ShieldIcon, WifiIcon } from 'lucide-react'
+import { HistoryIcon, LogOutIcon, MenuIcon, RadioIcon, ServerIcon, SettingsIcon, ShieldIcon, WifiIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -33,6 +33,7 @@ const adminNav: NavItem[] = [
   { to: '/admin/vpn', labelKey: 'nav.adminVpn', icon: WifiIcon },
   { to: '/admin/prometheus', labelKey: 'nav.adminPrometheus', icon: RadioIcon },
   { to: '/admin/metrics', labelKey: 'nav.metrics', icon: RadioIcon },
+  { to: '/admin/audit', labelKey: 'nav.audit', icon: HistoryIcon },
   { to: '/settings', labelKey: 'nav.settings', icon: SettingsIcon },
 ]
 
