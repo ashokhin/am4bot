@@ -56,10 +56,14 @@ const (
 // triggering the other two on its own:
 //
 //   - Password guessing (many wrong passwords against ONE login): counts
-//     consecutive failures against that login, regardless of source IP,
-//     and bans the LOGIN after maxFailedLoginAttempts. This is also what
-//     happens when a real person just mistypes their own password
+//     consecutive failures against that login FROM ONE IP, and bans that
+//     login from that IP after maxFailedLoginAttempts. The login stays
+//     usable from every other address, so knowing someone's login (the
+//     bootstrap "admin", say) isn't enough to lock them out. This is also
+//     what happens when a real person just mistypes their own password
 //     repeatedly - see handleUnlockUser for how an admin lifts it.
+//     Guessing one login from many IPs is still capped per IP by this and
+//     by maxIPTotalFailedAttempts below.
 //   - Login guessing / enumeration (one IP trying many DIFFERENT logins):
 //     counts the number of DISTINCT logins that have failed from one IP,
 //     and bans the IP once that count reaches maxFailedLoginAttempts.
@@ -105,8 +109,10 @@ type LoginGuard struct {
 	store *store.Store
 
 	mu sync.Mutex
-	// loginFailures[login] is that login's consecutive failure count.
-	loginFailures map[string]int
+	// loginFailures[{login, ip}] counts consecutive failures against login
+	// from ip. Keyed by the pair, not the login alone, so failures from an
+	// attacker's address never ban the login for its owner elsewhere.
+	loginFailures map[loginAttemptKey]int
 	// ipFailedLogins[ip] is the SET of distinct logins that have failed
 	// from that IP - its size, not a raw failure count, is what's
 	// compared against maxFailedLoginAttempts. A map[string]struct{}, not
@@ -119,12 +125,18 @@ type LoginGuard struct {
 	// loginLastFailure[login] and ipLastFailure[ip] record each key's most
 	// recent failure, so sweepStaleLocked can drop counters that have sat
 	// idle for failureCounterTTL.
-	loginLastFailure map[string]time.Time
+	loginLastFailure map[loginAttemptKey]time.Time
 	ipLastFailure    map[string]time.Time
 	// lastSweep is when sweepStaleLocked last scanned the counters.
 	lastSweep time.Time
 	// now returns the current time; replaced in tests.
 	now func() time.Time
+}
+
+// loginAttemptKey identifies failures against one login from one IP.
+type loginAttemptKey struct {
+	login string
+	ip    string
 }
 
 // NewLoginGuard creates a LoginGuard backed by st. Active bans are read
@@ -133,10 +145,10 @@ type LoginGuard struct {
 func NewLoginGuard(st *store.Store) *LoginGuard {
 	return &LoginGuard{
 		store:            st,
-		loginFailures:    make(map[string]int),
+		loginFailures:    make(map[loginAttemptKey]int),
 		ipFailedLogins:   make(map[string]map[string]struct{}),
 		ipTotalFailures:  make(map[string]int),
-		loginLastFailure: make(map[string]time.Time),
+		loginLastFailure: make(map[loginAttemptKey]time.Time),
 		ipLastFailure:    make(map[string]time.Time),
 		now:              time.Now,
 	}
@@ -158,7 +170,7 @@ func (g *LoginGuard) Check(ctx context.Context, ip, login string) (store.LoginBa
 		return store.LoginBan{}, false
 	}
 
-	if b, err := g.store.GetActiveLoginBan(ctx, banKeyTypeLogin, login); err == nil {
+	if b, err := g.store.GetActiveScopedLoginBan(ctx, banKeyTypeLogin, login, ip); err == nil {
 		return *b, true
 	} else if !isNotFound(err) {
 		slog.Warn("checking login ban", "login", login, "error", err)
@@ -177,19 +189,22 @@ func (g *LoginGuard) RecordFailure(ctx context.Context, ip, login string) {
 	g.mu.Unlock()
 
 	if login != "" {
-		g.bumpLogin(ctx, login)
+		g.bumpLogin(ctx, login, ip)
 	}
 
 	g.bumpIP(ctx, ip, login)
 }
 
-// bumpLogin increments login's consecutive failure count and, once it
-// reaches the threshold, bans that LOGIN (password-guessing case).
-func (g *LoginGuard) bumpLogin(ctx context.Context, login string) {
+// bumpLogin increments the consecutive failure count of login from ip
+// and, once it reaches the threshold, bans that login from that ip
+// (password-guessing case).
+func (g *LoginGuard) bumpLogin(ctx context.Context, login, ip string) {
+	key := loginAttemptKey{login: login, ip: ip}
+
 	g.mu.Lock()
-	g.loginFailures[login]++
-	g.loginLastFailure[login] = g.now()
-	count := g.loginFailures[login]
+	g.loginFailures[key]++
+	g.loginLastFailure[key] = g.now()
+	count := g.loginFailures[key]
 
 	if count < maxFailedLoginAttempts {
 		g.mu.Unlock()
@@ -197,11 +212,11 @@ func (g *LoginGuard) bumpLogin(ctx context.Context, login string) {
 		return
 	}
 
-	g.forgetLoginLocked(login)
+	g.forgetLoginLocked(key)
 	g.mu.Unlock()
 
-	g.createBan(ctx, banKeyTypeLogin, login, login,
-		fmt.Sprintf("%d consecutive failed login attempts against this login", maxFailedLoginAttempts))
+	g.createBan(ctx, banKeyTypeLogin, login, ip, login,
+		fmt.Sprintf("%d consecutive failed login attempts against this login from one IP", maxFailedLoginAttempts))
 }
 
 // bumpIP updates both of an IP's counters - the distinct-logins set
@@ -242,24 +257,24 @@ func (g *LoginGuard) bumpIP(ctx context.Context, ip, login string) {
 	g.forgetIPLocked(ip)
 	g.mu.Unlock()
 
-	g.createBan(ctx, banKeyTypeIP, ip, maskIP(ip), reason)
+	g.createBan(ctx, banKeyTypeIP, ip, "", maskIP(ip), reason)
 }
 
 // createBan persists a new ban (both the current-state row and a
 // permanent audit event) for (keyType, key). keyForLog is what the process
 // log shows for the key: the login itself for a login ban, a masked address
 // for an IP ban - the full address goes to the ban tables only.
-func (g *LoginGuard) createBan(ctx context.Context, keyType, key, keyForLog, reason string) {
+func (g *LoginGuard) createBan(ctx context.Context, keyType, key, scopeIP, keyForLog, reason string) {
 	bannedAt := time.Now()
 	unbanAt := bannedAt.Add(loginBanDuration)
 
-	if err := g.store.UpsertLoginBan(ctx, keyType, key, reason, unbanAt); err != nil {
+	if err := g.store.UpsertLoginBan(ctx, keyType, key, scopeIP, reason, unbanAt); err != nil {
 		slog.Error("persisting login ban", "key_type", keyType, "key", keyForLog, "error", err)
 
 		return
 	}
 
-	if err := g.store.RecordLoginBanEvent(ctx, keyType, key, reason, bannedAt, unbanAt); err != nil {
+	if err := g.store.RecordLoginBanEvent(ctx, keyType, key, scopeIP, reason, bannedAt, unbanAt); err != nil {
 		slog.Error("recording login ban event", "key_type", keyType, "key", keyForLog, "error", err)
 	}
 
@@ -275,7 +290,7 @@ func (g *LoginGuard) RecordSuccess(ip, login string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
-	g.forgetLoginLocked(login)
+	g.forgetLoginLocked(loginAttemptKey{login: login, ip: ip})
 	g.forgetIPLocked(ip)
 }
 
@@ -316,7 +331,11 @@ func (g *LoginGuard) unlock(ctx context.Context, keyType, key, unlockedByLogin s
 
 	g.mu.Lock()
 	if keyType == banKeyTypeLogin {
-		g.forgetLoginLocked(key)
+		for k := range g.loginFailures {
+			if k.login == key {
+				g.forgetLoginLocked(k)
+			}
+		}
 	} else {
 		g.forgetIPLocked(key)
 	}
@@ -325,10 +344,10 @@ func (g *LoginGuard) unlock(ctx context.Context, keyType, key, unlockedByLogin s
 	return nil
 }
 
-// forgetLoginLocked drops every counter kept for login. g.mu must be held.
-func (g *LoginGuard) forgetLoginLocked(login string) {
-	delete(g.loginFailures, login)
-	delete(g.loginLastFailure, login)
+// forgetLoginLocked drops every counter kept for key. g.mu must be held.
+func (g *LoginGuard) forgetLoginLocked(key loginAttemptKey) {
+	delete(g.loginFailures, key)
+	delete(g.loginLastFailure, key)
 }
 
 // forgetIPLocked drops every counter kept for ip. g.mu must be held.
@@ -350,9 +369,9 @@ func (g *LoginGuard) sweepStaleLocked() {
 	g.lastSweep = now
 	cutoff := now.Add(-failureCounterTTL)
 
-	for login, last := range g.loginLastFailure {
+	for key, last := range g.loginLastFailure {
 		if last.Before(cutoff) {
-			g.forgetLoginLocked(login)
+			g.forgetLoginLocked(key)
 		}
 	}
 

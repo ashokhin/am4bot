@@ -40,7 +40,9 @@
     "delete": "Delete",
     "deleteConfirm": "Remove this passkey? You'll no longer be able to sign in with it.",
     "addError": "Could not add this passkey",
-    "deleteError": "Could not delete this passkey"
+    "deleteError": "Could not delete this passkey",
+    "passwordPlaceholder": "Your account password",
+    "wrongPassword": "Wrong password."
   },
   "nav": {
     "nodes": "Nodes",
@@ -234,7 +236,8 @@
     "errors": {
       "failed": "Couldn't change your password — please try again.",
       "mismatch": "Passwords don't match."
-    }
+    },
+    "currentPassword": "Current (temporary) password"
   },
   "settings": {
     "title": "Settings",
@@ -254,8 +257,13 @@
       "saveFailed": "Failed to save.",
       "vpnNotConfigured": "The VPN provider isn't set up yet — ask an admin to configure it, then try again.",
       "passwordChangeFailed": "Failed to change password.",
-      "passwordMismatch": "Passwords don't match."
-    }
+      "passwordMismatch": "Passwords don't match.",
+      "wrongCurrentPassword": "Current password is incorrect.",
+      "passwordTooShort": "The new password must be at least 10 characters.",
+      "passwordTooLong": "The new password is too long (72 bytes at most)."
+    },
+    "currentPassword": "Current password",
+    "passwordRules": "At least 10 characters."
   },
   "vpnAdmin": {
     "title": "VPN",

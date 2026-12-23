@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 
@@ -13,24 +14,27 @@ import (
 
 type contextKey int
 
-const claimsContextKey contextKey = iota
+const (
+	claimsContextKey contextKey = iota
+	sessionContextKey
+)
 
 // requireAuth verifies the session cookie and, on success, calls next with
-// the request's context carrying the token's claims (retrievable with
-// claimsFromContext). Responds 401 without calling next otherwise.
+// the request's context carrying the token's claims (claimsFromContext)
+// and its server-side session (sessionFromContext). Responds 401 without
+// calling next otherwise.
 //
-// A disabled/deleted account's already-issued JWT is otherwise still
-// cryptographically valid until it expires (TokenTTL, 24h) - there's no
-// way to reach into that account's OWN browser and clear its cookie the
-// moment an admin disables them (unlike handleLogout, which clears the
-// cookie of the SAME browser making that exact request); the server has
-// to catch it on that account's own NEXT request instead. This only
-// checks on MUTATING requests (POST/PUT/PATCH/DELETE), not GET - a read
-// can't do anything a disabled account wasn't already allowed to have
-// seen, so paying a DB round trip on every read (including the 20s
-// metrics poll, see web/src/hooks/usePolling.ts) to guard against that
-// isn't worth it; catching it the moment they try to actually change
-// anything is enough.
+// A valid JWT signature isn't enough: the session it names must still
+// exist (logout, a password change or reset, and disabling or deleting
+// the account all delete sessions) and its account must still be
+// enabled. That costs two primary-key lookups per request, which is what
+// makes revocation immediate instead of waiting out TokenTTL. The claims'
+// IsAdmin is replaced with the account's current value, so a role change
+// applies at once too.
+//
+// An account whose password was set for it (must_change_password) may
+// only read its own profile and change that password until it does; see
+// allowedWhilePasswordChangeRequired.
 func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cookie, err := r.Cookie(sessionCookieName)
@@ -44,50 +48,85 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 		claims, err := s.tokens.Verify(cookie.Value)
 		if err != nil {
 			slog.Warn("rejected request: invalid or expired session token", "path", r.URL.Path, "ip", maskIP(s.clientIP(r)), "user_agent", r.UserAgent(), "error", err)
+			s.clearSessionCookie(w)
 			writeError(w, http.StatusUnauthorized, "not authenticated")
 
 			return
 		}
 
-		if isMutatingMethod(r.Method) {
-			u, err := s.store.GetUserByUUID(r.Context(), claims.UserUUID)
+		sess, u, err := s.loadSession(r, claims)
 
-			switch {
-			case err != nil && errors.Is(err, store.ErrNotFound):
-				// The account was deleted since this token was issued.
-				slog.Warn("force-logging-out a deleted account", "user_uuid", claims.UserUUID)
-				s.clearSessionCookie(w)
-				writeError(w, http.StatusUnauthorized, "not authenticated")
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			slog.Info("rejected request: session revoked, expired or account gone", "path", r.URL.Path, "user_uuid", claims.UserUUID)
+			s.clearSessionCookie(w)
+			writeError(w, http.StatusUnauthorized, "not authenticated")
 
-				return
-			case err != nil:
-				// A genuine DB error, not a "this account is gone" one --
-				// fail closed on THIS request (don't let an unverifiable
-				// write through), but don't force-logout over what might
-				// be a transient hiccup: that would punish an otherwise
-				// legitimate, still-active user for a server-side problem
-				// that has nothing to do with their account.
-				slog.Error("checking account status", "user_uuid", claims.UserUUID, "error", err)
-				writeError(w, http.StatusInternalServerError, "internal server error")
+			return
+		case err != nil:
+			// A genuine DB error, not a "this session is gone" one: fail
+			// closed on this request, but keep the cookie, since a
+			// transient hiccup says nothing about the session itself.
+			slog.Error("checking session", "user_uuid", claims.UserUUID, "error", err)
+			writeError(w, http.StatusInternalServerError, "internal server error")
 
-				return
-			case u.DisabledAt != nil:
-				slog.Warn("force-logging-out a disabled account", "user_uuid", claims.UserUUID)
-				s.clearSessionCookie(w)
-				writeError(w, http.StatusUnauthorized, "not authenticated")
+			return
+		case u.DisabledAt != nil:
+			slog.Warn("force-logging-out a disabled account", "user_uuid", claims.UserUUID)
+			s.clearSessionCookie(w)
+			writeError(w, http.StatusUnauthorized, "not authenticated")
 
-				return
-			}
+			return
+		case u.MustChangePassword && !allowedWhilePasswordChangeRequired(r):
+			writeError(w, http.StatusForbidden, "password change required")
+
+			return
 		}
 
+		claims.IsAdmin = u.IsAdmin
+		claims.Login = u.Login
+
 		ctx := context.WithValue(r.Context(), claimsContextKey, claims)
+		ctx = context.WithValue(ctx, sessionContextKey, sess)
 		next(w, r.WithContext(ctx))
 	}
 }
 
-func isMutatingMethod(method string) bool {
-	switch method {
-	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+// loadSession returns the session claims names and its account, or an
+// error wrapping store.ErrNotFound when the session doesn't exist, has
+// expired, or belongs to a different account than claims say.
+func (s *Server) loadSession(r *http.Request, claims *auth.Claims) (*store.Session, *store.User, error) {
+	sessionID, err := claims.SessionID()
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: session id", store.ErrNotFound)
+	}
+
+	sess, err := s.store.GetActiveSession(r.Context(), sessionID)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	u, err := s.store.GetUserByID(r.Context(), sess.UserID)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	if u.UUID != claims.UserUUID {
+		return nil, nil, fmt.Errorf("%w: session belongs to another account", store.ErrNotFound)
+	}
+
+	return sess, u, nil
+}
+
+// allowedWhilePasswordChangeRequired lists the only routes an account
+// with must_change_password may use: reading its own profile (the UI
+// needs it to know to show the change-password screen) and changing the
+// password. Without this the flag would only be enforced by the UI, and
+// an admin-issued or bootstrap password would keep working through the
+// API forever.
+func allowedWhilePasswordChangeRequired(r *http.Request) bool {
+	switch r.Pattern {
+	case "GET /api/me", "PUT /api/me/password":
 		return true
 	default:
 		return false
@@ -129,6 +168,12 @@ func (s *Server) requireNonAdminUser(next http.HandlerFunc) http.HandlerFunc {
 
 		next(w, r)
 	})
+}
+
+// sessionFromContext retrieves the session requireAuth stored. Panics
+// outside a requireAuth-wrapped handler, like claimsFromContext.
+func sessionFromContext(ctx context.Context) *store.Session {
+	return ctx.Value(sessionContextKey).(*store.Session)
 }
 
 // claimsFromContext retrieves the claims requireAuth stored. Panics if

@@ -47,6 +47,12 @@ var ErrInvalidToken = errors.New("auth: invalid or expired token")
 // extra query on every single mutating request - safe to cache because
 // login is immutable once a user is created (no rename-login endpoint
 // exists anywhere in this codebase).
+//
+// The embedded RegisteredClaims.ID (the jti claim) is the server-side
+// session's id (see SessionID): the token proves who signed in, and the
+// session row decides whether that sign-in is still valid. IsAdmin is
+// what was true at sign-in; internal/api's requireAuth replaces it with
+// the account's current value on every request.
 type Claims struct {
 	UserUUID uuid.UUID `json:"user_uuid"`
 	Login    string    `json:"login"`
@@ -55,14 +61,10 @@ type Claims struct {
 }
 
 // TokenManager issues and verifies session tokens (JWT, HS256) with a
-// single server-held signing key - there is no per-session state to look
-// up, so revoking one SPECIFIC already-issued token before it expires
-// isn't possible here; that would need a server-side denylist/session
-// store, deliberately left out of this first pass. What DOES exist is
-// coarser: internal/api's requireAuth separately re-checks the account's
-// disabled_at on every write, which effectively revokes every token for a
-// disabled account (not a single token) - see that middleware's own doc
-// comment.
+// single server-held signing key. A valid signature alone doesn't make a
+// token usable: internal/api's requireAuth also requires the session
+// named by its jti claim to still exist (see store.Session), which is
+// what lets logout and password changes revoke already-issued tokens.
 type TokenManager struct {
 	key []byte
 }
@@ -78,8 +80,14 @@ func NewTokenManager(key []byte) (*TokenManager, error) {
 	return &TokenManager{key: key}, nil
 }
 
-// Issue returns a signed session token asserting the given user identity.
-func (m *TokenManager) Issue(userUUID uuid.UUID, login string, isAdmin bool) (string, error) {
+// SessionID returns the server-side session id the token was issued for.
+func (c *Claims) SessionID() (uuid.UUID, error) {
+	return uuid.Parse(c.ID)
+}
+
+// Issue returns a signed session token for the server-side session
+// sessionID, asserting the given user identity.
+func (m *TokenManager) Issue(sessionID, userUUID uuid.UUID, login string, isAdmin bool) (string, error) {
 	now := time.Now()
 
 	claims := Claims{
@@ -87,6 +95,7 @@ func (m *TokenManager) Issue(userUUID uuid.UUID, login string, isAdmin bool) (st
 		Login:    login,
 		IsAdmin:  isAdmin,
 		RegisteredClaims: jwt.RegisteredClaims{
+			ID:        sessionID.String(),
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(now.Add(TokenTTL)),
 		},
@@ -118,6 +127,12 @@ func (m *TokenManager) Verify(tokenString string) (*Claims, error) {
 	})
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidToken, err)
+	}
+
+	// Tokens issued before sessions existed carry no session id; they
+	// can't be checked against a session, so they don't count as valid.
+	if _, err := claims.SessionID(); err != nil {
+		return nil, fmt.Errorf("%w: no valid session id", ErrInvalidToken)
 	}
 
 	return &claims, nil

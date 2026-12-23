@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -107,7 +108,7 @@ func run() error {
 	}
 	defer st.Close()
 
-	if err := ensureBootstrapAdmin(ctx, st); err != nil {
+	if _, err := ensureBootstrapAdmin(ctx, st); err != nil {
 		return fmt.Errorf("ensuring bootstrap admin: %w", err)
 	}
 
@@ -232,17 +233,15 @@ func run() error {
 	return nil
 }
 
-// bootstrapAdminLogin/Password are the well-known first-run credentials --
-// deliberately weak, since there's no signup flow to fall back to if
-// nobody knows any login at all yet. Safe only because CreateUser always
-// starts a new account with must_change_password = true (see its doc
-// comment): the very first thing anyone can do with this account is
-// change the password, before touching anything else in the UI (see
-// ProtectedRoute's forced redirect to /change-password on the frontend).
-const (
-	bootstrapAdminLogin    = "admin"
-	bootstrapAdminPassword = "admin"
-)
+// bootstrapAdminLogin is the first-run admin account's login. Its
+// password is random (see ensureBootstrapAdmin), so knowing the login
+// alone gets nobody in, and the per-IP login bans (see internal/api's
+// LoginGuard) mean knowing it isn't enough to lock the admin out either.
+const bootstrapAdminLogin = "admin"
+
+// bootstrapPasswordBytes is how much randomness the first-run admin
+// password carries: 18 bytes, 24 characters once base64url-encoded.
+const bootstrapPasswordBytes = 18
 
 // validateRoutePrefix enforces --web.route-prefix's documented shape
 // before it ever reaches api.NewServer - "" (disabled) is always fine;
@@ -305,32 +304,45 @@ func parseTrustedProxies(raw string) ([]*net.IPNet, error) {
 	return nets, nil
 }
 
-// ensureBootstrapAdmin creates the first-run admin account (login/password
-// "admin"/"admin", forced to change it on first login) if and only if no
-// account exists yet - so a freshly stood-up stack always has a way in
-// without a manual seeding step, but restarting apiserver on an
-// already-used database never re-creates or resets it.
-func ensureBootstrapAdmin(ctx context.Context, st *store.Store) error {
+// ensureBootstrapAdmin creates the first-run admin account (login
+// bootstrapAdminLogin, a random password, forced to change it on first
+// login) if and only if no account exists yet - so a freshly stood-up
+// stack always has a way in without a manual seeding step, but restarting
+// apiserver on an already-used database never re-creates or resets it.
+//
+// It returns the generated password ("" when it created nothing) and logs
+// it once: that log line is the only place it ever appears, the same way
+// Grafana and Jenkins hand out their initial admin password. It stops
+// working the moment the admin changes it, which the API requires before
+// anything else (see internal/api's requireAuth).
+func ensureBootstrapAdmin(ctx context.Context, st *store.Store) (string, error) {
 	count, err := st.CountUsers(ctx)
 	if err != nil {
-		return fmt.Errorf("counting users: %w", err)
+		return "", fmt.Errorf("counting users: %w", err)
 	}
 
 	if count > 0 {
-		return nil
+		return "", nil
 	}
 
-	hash, err := auth.HashPassword(bootstrapAdminPassword)
+	raw := make([]byte, bootstrapPasswordBytes)
+	if _, err := rand.Read(raw); err != nil {
+		return "", fmt.Errorf("generating bootstrap admin password: %w", err)
+	}
+
+	password := base64.RawURLEncoding.EncodeToString(raw)
+
+	hash, err := auth.HashPassword(password)
 	if err != nil {
-		return fmt.Errorf("hashing bootstrap admin password: %w", err)
+		return "", fmt.Errorf("hashing bootstrap admin password: %w", err)
 	}
 
 	if _, err := st.CreateUser(ctx, bootstrapAdminLogin, hash, true); err != nil {
-		return fmt.Errorf("creating bootstrap admin: %w", err)
+		return "", fmt.Errorf("creating bootstrap admin: %w", err)
 	}
 
-	slog.Warn("no users existed yet -- created a bootstrap admin account; log in and change its password immediately",
-		"login", bootstrapAdminLogin)
+	slog.Warn("no users existed yet: created a bootstrap admin account; log in with this one-time password and change it",
+		"login", bootstrapAdminLogin, "password", password)
 
-	return nil
+	return password, nil
 }

@@ -7,6 +7,7 @@ import { Button } from '../components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 import { Label } from '../components/ui/label'
 import { PasswordInput } from '../components/ui/password-input'
+import { passwordChangeErrorKey } from '../lib/passwordErrors'
 
 // Forced landing spot for a user whose password is still the one an
 // admin set for them (account creation or a reset) - see
@@ -14,14 +15,16 @@ import { PasswordInput } from '../components/ui/password-input'
 // redirects every other route here until this succeeds. Reuses the same
 // PUT /api/me/password endpoint as the voluntary change on SettingsPage
 // - the backend clears must_change_password on any successful
-// self-service change, forced or not. No current-password field: the
-// caller just typed it seconds ago to log in, so re-asking is pure
-// friction - see handleSetMyPassword's doc comment on the Go side.
+// self-service change, forced or not. The current (temporary) password is
+// asked for again because the API requires it for every change, so a
+// stolen session alone can never set a new password - see
+// handleSetMyPassword's doc comment on the Go side.
 export function ChangePasswordPage() {
   const { t } = useTranslation()
   const { refreshUser } = useAuth()
   const navigate = useNavigate()
 
+  const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [error, setError] = useState<string | undefined>(undefined)
@@ -40,11 +43,12 @@ export function ChangePasswordPage() {
     setSubmitting(true)
 
     try {
-      await authApi.setMyPassword({ new_password: newPassword })
+      await authApi.setMyPassword({ current_password: currentPassword, new_password: newPassword })
       await refreshUser()
       navigate('/nodes')
-    } catch {
-      setError(t('forceChangePassword.errors.failed'))
+    } catch (err) {
+      const key = passwordChangeErrorKey(err)
+      setError(t(key === 'settings.errors.passwordChangeFailed' ? 'forceChangePassword.errors.failed' : key))
     } finally {
       setSubmitting(false)
     }
@@ -61,14 +65,27 @@ export function ChangePasswordPage() {
 
           <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col gap-3">
             <div className="flex flex-col gap-1.5">
+              <Label htmlFor="current-password">{t('forceChangePassword.currentPassword')}</Label>
+              <PasswordInput
+                id="current-password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                autoComplete="current-password"
+                required
+                autoFocus
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="new-password">{t('settings.newPassword')}</Label>
               <PasswordInput
                 id="new-password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
+                autoComplete="new-password"
+                minLength={10}
                 required
-                autoFocus
               />
+              <p className="text-xs text-muted-foreground">{t('settings.passwordRules')}</p>
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="confirm-password">{t('settings.confirmPassword')}</Label>

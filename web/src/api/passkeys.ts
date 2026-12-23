@@ -54,7 +54,10 @@ export const passkeysApi = {
   delete: (id: number) => api.delete<void>(`/api/me/passkeys/${id}`),
   skipPrompt: (req: SkipPasskeyPromptRequest) => api.post<void>('/api/me/passkey-prompt/skip', req),
 
-  registerBegin: () => api.post<CredentialCreation>('/api/me/passkeys/register/begin'),
+  // password is only required once the session is more than a few
+  // minutes old (see handlePasskeyRegisterBegin on the Go side).
+  registerBegin: (password?: string) =>
+    api.post<CredentialCreation>('/api/me/passkeys/register/begin', password ? { password } : undefined),
   registerFinish: (name: string, response: RegistrationResponseJSON) =>
     postRaw<void>(`/api/me/passkeys/register/finish?name=${encodeURIComponent(name)}`, response),
 
@@ -68,8 +71,8 @@ export const passkeysApi = {
 // finish) - shared by the post-login "add a passkey?" prompt and
 // Settings' own "add a passkey" button, so the sequence can't drift
 // between the two call sites.
-export async function addPasskey(name: string): Promise<void> {
-  const creation = await passkeysApi.registerBegin()
+export async function addPasskey(name: string, password?: string): Promise<void> {
+  const creation = await passkeysApi.registerBegin(password)
   const response = await startRegistration({ optionsJSON: creation.publicKey })
   await passkeysApi.registerFinish(name, response)
 }

@@ -70,12 +70,27 @@ a glance whose node is whose, without printing the full uuid on every line.
 
 There are exactly two roles. There is **no signup flow, ever** - every
 account is created by the admin, out of band, by hand - except the very
-first one: `apiserver` auto-creates a bootstrap admin (login/password
-`admin`/`admin`) the moment it starts against a database with no users at
-all (`ensureBootstrapAdmin`, `cmd/apiserver/main.go`), so a freshly stood-up
-stack always has a way in without any manual seeding step. It's a no-op on
-every later restart, and the account is forced through the same
-`must_change_password` flow as any other - see below.
+first one: `apiserver` auto-creates a bootstrap admin (login `admin`, a
+random one-time password printed once in its log) the moment it starts
+against a database with no users at all (`ensureBootstrapAdmin`,
+`cmd/apiserver/main.go`), so a freshly stood-up stack always has a way in
+without any manual seeding step. It's a no-op on every later restart, and
+the account is forced through the same `must_change_password` flow as any
+other - see below.
+
+`must_change_password` is enforced by the API itself, not just the UI:
+until the password is changed, the account can only read `/api/me` and
+call `PUT /api/me/password`. Changing a password always requires the
+current one.
+
+Sessions are server-side (the `sessions` table; the session cookie's JWT
+carries the session id). Logging out ends that session; a password change
+ends every other session of the account; an admin password reset,
+disabling or deleting an account ends all of them. Adding a passkey
+requires either a sign-in within the last 5 minutes or the account
+password. Repeated failed logins ban a login only from the IP the failures
+came from, so nobody can lock another user out by guessing at their
+login.
 
 ### Admin
 
@@ -710,9 +725,10 @@ build/host it yourself.
 2. Give `COMPOSE_NODES_DIR` real, monitored disk space - every node's
    compose files and its container's own filesystem (Chrome profile, etc.)
    live under it.
-3. Log in at `admin`/`admin` - `apiserver` creates that bootstrap account
-   itself on first start against an empty database, and forces a password
-   change before anything else. Nothing to seed by hand.
+3. Log in as `admin` with the one-time password `apiserver` logs on its
+   first start against an empty database (`docker compose logs apiserver |
+   grep bootstrap`). It forces a password change before anything else.
+   Nothing to seed by hand.
 4. Point `/admin/prometheus` at the bundled Prometheus
    (`http://prometheus:9090`) - see [Metrics](#metrics) for the federation
    story if you also run a main/external instance.

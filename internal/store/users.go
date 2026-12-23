@@ -217,7 +217,9 @@ const userColumnsPrefixed = `
 `
 
 // SetUserDisabled sets or clears a user's disabled_at timestamp. Disabling
-// a user is a separate, reversible step from deleting.
+// a user is a separate, reversible step from deleting. Disabling also
+// deletes every session the user has, in the same statement, so they are
+// signed out everywhere at once.
 //
 // Refusing to let an admin disable their OWN account is deliberately NOT
 // enforced here - that's a caller-identity concern the store layer has no
@@ -229,14 +231,24 @@ func (s *Store) SetUserDisabled(ctx context.Context, id uuid.UUID, disabled bool
 		disabledAt = time.Now().UTC()
 	}
 
-	res, err := s.db.ExecContext(ctx,
-		`UPDATE users SET disabled_at = $2 WHERE uuid = $1`, id, disabledAt,
-	)
-	if err != nil {
+	var updated int
+
+	if err := s.db.GetContext(ctx, &updated, `
+		WITH u AS (
+			UPDATE users SET disabled_at = $2 WHERE uuid = $1 RETURNING id
+		), revoked AS (
+			DELETE FROM sessions WHERE $3 AND user_id IN (SELECT id FROM u)
+		)
+		SELECT count(*) FROM u
+	`, id, disabledAt, disabled); err != nil {
 		return fmt.Errorf("updating user disabled state: %w", err)
 	}
 
-	return checkRowsAffected(res, "user")
+	if updated == 0 {
+		return fmt.Errorf("%w: user", ErrNotFound)
+	}
+
+	return nil
 }
 
 // DeleteUser removes a user row outright - their nodes cascade-delete
@@ -262,15 +274,31 @@ func (s *Store) DeleteUser(ctx context.Context, id uuid.UUID) error {
 // doing anything else - see migrations/0002's doc comment) and false for
 // a self-service change (they just proved they know the current password
 // and picked this new one themselves).
-func (s *Store) SetUserPasswordHash(ctx context.Context, id uuid.UUID, passwordHash string, mustChangePassword bool) error {
-	res, err := s.db.ExecContext(ctx,
-		`UPDATE users SET password_hash = $2, must_change_password = $3 WHERE uuid = $1`,
-		id, passwordHash, mustChangePassword)
-	if err != nil {
+//
+// Every session the user has, except keepSession, is deleted in the same
+// statement: a new password must lock out whoever may have learned the old
+// one, including an already signed-in browser. Pass the caller's own
+// session as keepSession for a self-service change so they stay signed
+// in, and uuid.Nil for an admin reset.
+func (s *Store) SetUserPasswordHash(ctx context.Context, id uuid.UUID, passwordHash string, mustChangePassword bool, keepSession uuid.UUID) error {
+	var updated int
+
+	if err := s.db.GetContext(ctx, &updated, `
+		WITH u AS (
+			UPDATE users SET password_hash = $2, must_change_password = $3 WHERE uuid = $1 RETURNING id
+		), revoked AS (
+			DELETE FROM sessions WHERE user_id IN (SELECT id FROM u) AND id <> $4
+		)
+		SELECT count(*) FROM u
+	`, id, passwordHash, mustChangePassword, keepSession); err != nil {
 		return fmt.Errorf("setting user password: %w", err)
 	}
 
-	return checkRowsAffected(res, "user")
+	if updated == 0 {
+		return fmt.Errorf("%w: user", ErrNotFound)
+	}
+
+	return nil
 }
 
 // SetUserDisplayName sets or clears (name == nil) a user's own display

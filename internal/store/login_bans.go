@@ -10,44 +10,68 @@ import (
 // for the counting/threshold logic that creates these; this file only
 // covers reading/writing the row itself.
 type LoginBan struct {
-	KeyType  string    `db:"key_type"`
-	Key      string    `db:"key"`
+	KeyType string `db:"key_type"`
+	Key     string `db:"key"`
+	// IP scopes a login ban to the address its failures came from: the
+	// login stays usable from everywhere else. Empty for IP-wide bans.
+	IP       string    `db:"ip"`
 	Reason   string    `db:"reason"`
 	BannedAt time.Time `db:"banned_at"`
 	UnbanAt  time.Time `db:"unban_at"`
 }
 
-// UpsertLoginBan creates or refreshes a ban for (keyType, key), active
+// UpsertLoginBan creates or refreshes a ban for (keyType, key, ip), active
 // until unbanAt. ON CONFLICT so a key that's already banned (e.g. it kept
 // failing after the ban's threshold-crossing attempt, which shouldn't
 // normally happen once LoginGuard.Check starts refusing it, but a race
 // between two concurrent requests is possible) just gets its ban extended
 // rather than erroring.
-func (s *Store) UpsertLoginBan(ctx context.Context, keyType, key, reason string, unbanAt time.Time) error {
+func (s *Store) UpsertLoginBan(ctx context.Context, keyType, key, ip, reason string, unbanAt time.Time) error {
 	if _, err := s.db.ExecContext(ctx, `
-		INSERT INTO login_bans (key_type, key, reason, unban_at)
-		VALUES ($1, $2, $3, $4)
-		ON CONFLICT (key_type, key) DO UPDATE
+		INSERT INTO login_bans (key_type, key, ip, reason, unban_at)
+		VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (key_type, key, ip) DO UPDATE
 			SET reason = EXCLUDED.reason, banned_at = now(), unban_at = EXCLUDED.unban_at
-	`, keyType, key, reason, unbanAt); err != nil {
+	`, keyType, key, ip, reason, unbanAt); err != nil {
 		return fmt.Errorf("upserting login ban: %w", err)
 	}
 
 	return nil
 }
 
-// GetActiveLoginBan returns the ban for (keyType, key) if one exists and
-// hasn't expired yet. Returns ErrNotFound if there's no row, or the row is
-// there but already past unban_at (an expired ban that just hasn't been
-// cleaned up yet reads the same as no ban at all).
+// GetActiveLoginBan returns the latest-ending unexpired ban for (keyType,
+// key) from any IP, for showing whether an account is under attack.
+// Returns ErrNotFound if there's no row, or every row is already past
+// unban_at (an expired ban that just hasn't been cleaned up yet reads the
+// same as no ban at all). Use GetActiveScopedLoginBan to decide whether
+// one particular attempt is blocked.
 func (s *Store) GetActiveLoginBan(ctx context.Context, keyType, key string) (*LoginBan, error) {
 	var b LoginBan
 
 	err := s.db.GetContext(ctx, &b, `
-		SELECT key_type, key, reason, banned_at, unban_at
+		SELECT key_type, key, ip, reason, banned_at, unban_at
 		FROM login_bans
 		WHERE key_type = $1 AND key = $2 AND unban_at > now()
+		ORDER BY unban_at DESC
+		LIMIT 1
 	`, keyType, key)
+	if err != nil {
+		return nil, wrapNotFound(err, "login ban")
+	}
+
+	return &b, nil
+}
+
+// GetActiveScopedLoginBan returns the unexpired ban for exactly (keyType,
+// key, ip), or ErrNotFound.
+func (s *Store) GetActiveScopedLoginBan(ctx context.Context, keyType, key, ip string) (*LoginBan, error) {
+	var b LoginBan
+
+	err := s.db.GetContext(ctx, &b, `
+		SELECT key_type, key, ip, reason, banned_at, unban_at
+		FROM login_bans
+		WHERE key_type = $1 AND key = $2 AND ip = $3 AND unban_at > now()
+	`, keyType, key, ip)
 	if err != nil {
 		return nil, wrapNotFound(err, "login ban")
 	}
@@ -59,7 +83,8 @@ func (s *Store) GetActiveLoginBan(ctx context.Context, keyType, key string) (*Lo
 // "unlock" action and to clean up an expired row the next time it's
 // touched. Deleting a ban that doesn't exist is not an error (idempotent):
 // admin unlock and expiry cleanup both want "make sure it's gone", not
-// "assert it was there".
+// "assert it was there". Every ban on (keyType, key) goes, whatever IP it
+// is scoped to.
 func (s *Store) DeleteLoginBan(ctx context.Context, keyType, key string) error {
 	if _, err := s.db.ExecContext(ctx,
 		`DELETE FROM login_bans WHERE key_type = $1 AND key = $2`, keyType, key,
@@ -132,11 +157,11 @@ type LoginBanEvent struct {
 
 // RecordLoginBanEvent appends a row recording that a ban was just created
 // - called alongside UpsertLoginBan, never on its own.
-func (s *Store) RecordLoginBanEvent(ctx context.Context, keyType, key, reason string, bannedAt, unbanAt time.Time) error {
+func (s *Store) RecordLoginBanEvent(ctx context.Context, keyType, key, ip, reason string, bannedAt, unbanAt time.Time) error {
 	if _, err := s.db.ExecContext(ctx, `
-		INSERT INTO login_ban_events (key_type, key, reason, banned_at, unban_at)
-		VALUES ($1, $2, $3, $4, $5)
-	`, keyType, key, reason, bannedAt, unbanAt); err != nil {
+		INSERT INTO login_ban_events (key_type, key, ip, reason, banned_at, unban_at)
+		VALUES ($1, $2, $3, $4, $5, $6)
+	`, keyType, key, ip, reason, bannedAt, unbanAt); err != nil {
 		return fmt.Errorf("recording login ban event: %w", err)
 	}
 

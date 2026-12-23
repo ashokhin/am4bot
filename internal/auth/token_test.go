@@ -25,7 +25,7 @@ func TestIssueVerifyRoundTrip(t *testing.T) {
 	m := testTokenManager(t)
 	userUUID := uuid.New()
 
-	token, err := m.Issue(userUUID, "admin", true)
+	token, err := m.Issue(uuid.New(), userUUID, "admin", true)
 	if err != nil {
 		t.Fatalf("Issue() error = %v", err)
 	}
@@ -58,7 +58,7 @@ func TestVerifyRejectsWrongKey(t *testing.T) {
 		t.Fatalf("NewTokenManager() error = %v", err)
 	}
 
-	token, err := a.Issue(uuid.New(), "user1", false)
+	token, err := a.Issue(uuid.New(), uuid.New(), "user1", false)
 	if err != nil {
 		t.Fatalf("Issue() error = %v", err)
 	}
@@ -74,6 +74,7 @@ func TestVerifyRejectsExpiredToken(t *testing.T) {
 	claims := Claims{
 		UserUUID: uuid.New(),
 		RegisteredClaims: jwt.RegisteredClaims{
+			ID:        uuid.NewString(),
 			IssuedAt:  jwt.NewNumericDate(time.Now().Add(-2 * TokenTTL)),
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(-TokenTTL)),
 		},
@@ -94,7 +95,7 @@ func TestVerifyRejectsExpiredToken(t *testing.T) {
 func TestVerifyRejectsTamperedToken(t *testing.T) {
 	m := testTokenManager(t)
 
-	token, err := m.Issue(uuid.New(), "user1", false)
+	token, err := m.Issue(uuid.New(), uuid.New(), "user1", false)
 	if err != nil {
 		t.Fatalf("Issue() error = %v", err)
 	}
@@ -142,5 +143,48 @@ func TestGenerateSigningKeyRoundTrip(t *testing.T) {
 
 	if _, err := NewTokenManager(key); err != nil {
 		t.Fatalf("NewTokenManager() with a generated key error = %v", err)
+	}
+}
+
+// Tokens from before server-side sessions existed have no jti; they must
+// not be accepted, since there is no session to check them against.
+func TestVerifyRejectsTokenWithoutSessionID(t *testing.T) {
+	m := testTokenManager(t)
+
+	claims := Claims{
+		UserUUID: uuid.New(),
+		RegisteredClaims: jwt.RegisteredClaims{
+			IssuedAt:  jwt.NewNumericDate(time.Now()),
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(TokenTTL)),
+		},
+	}
+
+	signed, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(m.key)
+	if err != nil {
+		t.Fatalf("SignedString() error = %v", err)
+	}
+
+	if _, err := m.Verify(signed); err == nil {
+		t.Fatal("Verify() of a token without a session id succeeded, want ErrInvalidToken")
+	}
+}
+
+func TestIssueCarriesSessionID(t *testing.T) {
+	m := testTokenManager(t)
+	sessionID := uuid.New()
+
+	token, err := m.Issue(sessionID, uuid.New(), "user1", false)
+	if err != nil {
+		t.Fatalf("Issue() error = %v", err)
+	}
+
+	claims, err := m.Verify(token)
+	if err != nil {
+		t.Fatalf("Verify() error = %v", err)
+	}
+
+	got, err := claims.SessionID()
+	if err != nil || got != sessionID {
+		t.Fatalf("SessionID() = %v, %v; want %v", got, err, sessionID)
 	}
 }

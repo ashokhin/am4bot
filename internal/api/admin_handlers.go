@@ -249,6 +249,12 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := auth.ValidateNewPassword(req.Password); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+
+		return
+	}
+
 	passwordHash, err := auth.HashPassword(req.Password)
 	if err != nil {
 		slog.Error("hashing new user's password", "error", err)
@@ -447,6 +453,12 @@ func (s *Server) handleResetUserPassword(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	if err := auth.ValidateNewPassword(req.Password); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+
+		return
+	}
+
 	passwordHash, err := auth.HashPassword(req.Password)
 	if err != nil {
 		slog.Error("hashing reset password", "error", err)
@@ -455,7 +467,9 @@ func (s *Server) handleResetUserPassword(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if err := s.store.SetUserPasswordHash(r.Context(), id, passwordHash, true); err != nil {
+	// uuid.Nil keeps none of the user's sessions: whoever knew the old
+	// password is signed out everywhere.
+	if err := s.store.SetUserPasswordHash(r.Context(), id, passwordHash, true, uuid.Nil); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "user not found")
 

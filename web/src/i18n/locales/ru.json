@@ -40,7 +40,9 @@
     "delete": "Удалить",
     "deleteConfirm": "Удалить этот passkey? Войти с его помощью больше не получится.",
     "addError": "Не удалось добавить passkey",
-    "deleteError": "Не удалось удалить passkey"
+    "deleteError": "Не удалось удалить passkey",
+    "passwordPlaceholder": "Пароль от аккаунта",
+    "wrongPassword": "Неверный пароль."
   },
   "nav": {
     "nodes": "Узлы",
@@ -234,7 +236,8 @@
     "errors": {
       "failed": "Не удалось сменить пароль — попробуйте снова.",
       "mismatch": "Пароли не совпадают."
-    }
+    },
+    "currentPassword": "Текущий (временный) пароль"
   },
   "settings": {
     "title": "Настройки",
@@ -254,8 +257,13 @@
       "saveFailed": "Не удалось сохранить.",
       "vpnNotConfigured": "VPN-провайдер ещё не настроен — попросите администратора настроить его и повторите.",
       "passwordChangeFailed": "Не удалось изменить пароль.",
-      "passwordMismatch": "Пароли не совпадают."
-    }
+      "passwordMismatch": "Пароли не совпадают.",
+      "wrongCurrentPassword": "Текущий пароль неверен.",
+      "passwordTooShort": "Новый пароль должен быть не короче 10 символов.",
+      "passwordTooLong": "Новый пароль слишком длинный (не больше 72 байт)."
+    },
+    "currentPassword": "Текущий пароль",
+    "passwordRules": "Не короче 10 символов."
   },
   "vpnAdmin": {
     "title": "VPN",

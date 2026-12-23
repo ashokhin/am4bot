@@ -38,10 +38,7 @@ func TestCreateNodeEnqueuesReconcile(t *testing.T) {
 	mustCreateUser(t, st, "user@example.com", "userpass123")
 
 	c := &client{base: srv.URL, jar: map[string]string{}}
-	resp, _ := c.do(t, "POST", "/api/auth/login", loginRequest{Login: "user@example.com", Password: "userpass123"})
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("login status = %d, want 200", resp.StatusCode)
-	}
+	loginUser(t, c, "user@example.com", "userpass123")
 
 	// drain the default node's reconcile op, if any (there shouldn't be
 	// one - see handleCreateUser's comment - but keep this test focused
@@ -102,12 +99,9 @@ func TestDeleteNodeEnqueuesDeleteWithSnapshot(t *testing.T) {
 	}
 
 	c := &client{base: srv.URL, jar: map[string]string{}}
-	resp, _ := c.do(t, "POST", "/api/auth/login", loginRequest{Login: "user@example.com", Password: "userpass123"})
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("login status = %d, want 200", resp.StatusCode)
-	}
+	loginUser(t, c, "user@example.com", "userpass123")
 
-	resp, _ = c.do(t, "DELETE", "/api/nodes/"+strconv.FormatInt(n.ID, 10), nil)
+	resp, _ := c.do(t, "DELETE", "/api/nodes/"+strconv.FormatInt(n.ID, 10), nil)
 	if resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("delete status = %d, want 204", resp.StatusCode)
 	}

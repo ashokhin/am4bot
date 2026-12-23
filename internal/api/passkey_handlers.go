@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/google/uuid"
 
+	"github.com/ashokhin/am4bot/internal/auth"
 	"github.com/ashokhin/am4bot/internal/store"
 )
 
@@ -37,9 +39,26 @@ func (s *Server) loadWebAuthnUser(r *http.Request, u *store.User) (webAuthnUser,
 	return webAuthnUser{user: u, passkeys: passkeys}, nil
 }
 
+// recentSignInWindow is how long after signing in a session may add a
+// passkey without re-entering the password. Long enough for the
+// post-login "add a passkey?" prompt, short enough that a session cookie
+// stolen later can't be turned into a permanent credential.
+const recentSignInWindow = 5 * time.Minute
+
+// passkeyRegisterBeginRequest is POST /api/me/passkeys/register/begin's
+// optional body: the account password, required once the session is
+// older than recentSignInWindow.
+type passkeyRegisterBeginRequest struct {
+	Password string `json:"password"`
+}
+
 // handlePasskeyRegisterBegin starts a registration ceremony for the
 // already-authenticated caller - used both by the post-login "add a
 // passkey?" prompt and by Settings' "add a passkey" button.
+//
+// A passkey is a credential that outlives every session and survives a
+// password reset, so adding one requires proof beyond the session cookie:
+// either a sign-in within recentSignInWindow or the account password.
 func (s *Server) handlePasskeyRegisterBegin(w http.ResponseWriter, r *http.Request) {
 	if !s.requirePasskeysEnabled(w) {
 		return
@@ -47,10 +66,26 @@ func (s *Server) handlePasskeyRegisterBegin(w http.ResponseWriter, r *http.Reque
 
 	claims := claimsFromContext(r.Context())
 
+	var req passkeyRegisterBeginRequest
+	if r.ContentLength != 0 {
+		if err := readJSON(w, r, &req); err != nil && !errors.Is(err, io.EOF) {
+			writeError(w, http.StatusBadRequest, "invalid request body")
+
+			return
+		}
+	}
+
 	u, err := s.store.GetUserByUUID(r.Context(), claims.UserUUID)
 	if err != nil {
 		slog.Error("loading user for passkey registration", "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to start registration")
+
+		return
+	}
+
+	recentSignIn := time.Since(sessionFromContext(r.Context()).CreatedAt) < recentSignInWindow
+	if !recentSignIn && !auth.VerifyPassword(u.PasswordHash, req.Password) {
+		writeError(w, http.StatusForbidden, "password required to add a passkey")
 
 		return
 	}
@@ -354,9 +389,9 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 		}
 	}
 
-	token, err := s.tokens.Issue(resolved.UUID, resolved.Login, resolved.IsAdmin)
+	token, err := s.startSession(r, resolved)
 	if err != nil {
-		slog.Error("issuing session token", "error", err)
+		slog.Error("starting session", "user_uuid", resolved.UUID, "error", err)
 		writeError(w, http.StatusInternalServerError, "login failed")
 
 		return

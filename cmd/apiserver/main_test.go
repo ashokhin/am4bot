@@ -30,8 +30,13 @@ func TestEnsureBootstrapAdminCreatesOneOnAnEmptyDatabase(t *testing.T) {
 	st := testStore(t)
 	ctx := context.Background()
 
-	if err := ensureBootstrapAdmin(ctx, st); err != nil {
+	password, err := ensureBootstrapAdmin(ctx, st)
+	if err != nil {
 		t.Fatalf("ensureBootstrapAdmin() error = %v", err)
+	}
+
+	if err := auth.ValidateNewPassword(password); err != nil {
+		t.Fatalf("generated password %q is not a valid password: %v", password, err)
 	}
 
 	u, err := st.GetUserByLogin(ctx, bootstrapAdminLogin)
@@ -44,8 +49,11 @@ func TestEnsureBootstrapAdminCreatesOneOnAnEmptyDatabase(t *testing.T) {
 	if !u.MustChangePassword {
 		t.Fatal("bootstrap account does not require a password change")
 	}
-	if !auth.VerifyPassword(u.PasswordHash, bootstrapAdminPassword) {
-		t.Fatal("bootstrap account's password does not verify against the well-known default")
+	if !auth.VerifyPassword(u.PasswordHash, password) {
+		t.Fatal("bootstrap account's password does not verify against the returned one")
+	}
+	if auth.VerifyPassword(u.PasswordHash, "admin") {
+		t.Fatal("bootstrap account still accepts the old well-known password")
 	}
 }
 
@@ -61,8 +69,12 @@ func TestEnsureBootstrapAdminIsANoOpOnceAnyUserExists(t *testing.T) {
 		t.Fatalf("CreateUser() error = %v", err)
 	}
 
-	if err := ensureBootstrapAdmin(ctx, st); err != nil {
+	password, err := ensureBootstrapAdmin(ctx, st)
+	if err != nil {
 		t.Fatalf("ensureBootstrapAdmin() error = %v", err)
+	}
+	if password != "" {
+		t.Fatalf("ensureBootstrapAdmin() returned a password %q without creating an account", password)
 	}
 
 	if _, err := st.GetUserByLogin(ctx, bootstrapAdminLogin); !errors.Is(err, store.ErrNotFound) {

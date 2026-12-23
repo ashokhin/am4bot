@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"strings"
 	"testing"
 
 	"golang.org/x/crypto/bcrypt"
@@ -66,5 +67,29 @@ func TestVerifyNoAccountMatchesRealVerifyCost(t *testing.T) {
 
 	if cost != realCost {
 		t.Fatalf("dummy hash cost = %d, real hash cost = %d; timings would differ", cost, realCost)
+	}
+}
+
+func TestValidateNewPassword(t *testing.T) {
+	tests := []struct {
+		name    string
+		in      string
+		wantErr error
+	}{
+		{name: "too short", in: "short", wantErr: ErrPasswordTooShort},
+		{name: "one below minimum", in: "123456789", wantErr: ErrPasswordTooShort},
+		{name: "minimum", in: "1234567890"},
+		{name: "multibyte counts characters", in: "пароль-дл", wantErr: ErrPasswordTooShort},
+		{name: "multibyte at minimum", in: "парольдлин"},
+		{name: "bcrypt maximum", in: strings.Repeat("a", MaxPasswordBytes)},
+		{name: "over bcrypt maximum", in: strings.Repeat("a", MaxPasswordBytes+1), wantErr: ErrPasswordTooLong},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := ValidateNewPassword(tt.in); err != tt.wantErr {
+				t.Fatalf("ValidateNewPassword(%q) = %v, want %v", tt.in, err, tt.wantErr)
+			}
+		})
 	}
 }

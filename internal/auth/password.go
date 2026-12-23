@@ -5,8 +5,10 @@
 package auth
 
 import (
+	"errors"
 	"fmt"
 	"sync"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -54,4 +56,39 @@ func VerifyNoAccount(plaintext string) bool {
 	_ = bcrypt.CompareHashAndPassword(dummyPasswordHash(), []byte(plaintext))
 
 	return false
+}
+
+// MinPasswordLength is the fewest characters a new login password may
+// have. Login attempts are rate-limited (see internal/api's LoginGuard),
+// so length rather than composition rules is what keeps guessing out of
+// reach.
+const MinPasswordLength = 10
+
+// MaxPasswordBytes is the longest password bcrypt can hash: it rejects
+// anything longer outright.
+const MaxPasswordBytes = 72
+
+// ErrPasswordTooShort and ErrPasswordTooLong are ValidateNewPassword's
+// errors, worded to be shown to the user as is.
+var (
+	ErrPasswordTooShort = fmt.Errorf("password must be at least %d characters", MinPasswordLength)
+	ErrPasswordTooLong  = fmt.Errorf("password must be at most %d bytes", MaxPasswordBytes)
+)
+
+// ValidateNewPassword checks a password someone is about to set (not one
+// being checked at login, where any input is simply compared).
+func ValidateNewPassword(plaintext string) error {
+	switch {
+	case utf8.RuneCountInString(plaintext) < MinPasswordLength:
+		return ErrPasswordTooShort
+	case len(plaintext) > MaxPasswordBytes:
+		return ErrPasswordTooLong
+	default:
+		return nil
+	}
+}
+
+// IsPasswordPolicyError reports whether err came from ValidateNewPassword.
+func IsPasswordPolicyError(err error) bool {
+	return errors.Is(err, ErrPasswordTooShort) || errors.Is(err, ErrPasswordTooLong)
 }

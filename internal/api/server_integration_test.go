@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -26,6 +27,7 @@ import (
 	"github.com/ashokhin/am4bot/internal/secrets"
 	"github.com/ashokhin/am4bot/internal/store"
 	"github.com/ashokhin/am4bot/internal/store/storetest"
+	"github.com/google/uuid"
 )
 
 // testServer builds a fresh Server (fresh database, fresh keys) and
@@ -45,6 +47,15 @@ func testServer(t *testing.T) (*httptest.Server, *client) {
 // HTTP API alone, e.g. minting a node's config token the way the
 // orchestrator eventually will.
 func testServerWithDeps(t *testing.T) (*httptest.Server, *client, *store.Store, *secrets.Encryptor) {
+	t.Helper()
+
+	return testServerWithOptions(t, func(*ServerOptions) {})
+}
+
+// testServerWithOptions is testServerWithDeps with a hook to adjust the
+// ServerOptions first, for tests of option-dependent behavior (passkeys
+// need PublicOrigin, per-IP behavior needs TrustedProxies).
+func testServerWithOptions(t *testing.T, adjust func(*ServerOptions)) (*httptest.Server, *client, *store.Store, *secrets.Encryptor) {
 	t.Helper()
 
 	dsn := storetest.FreshDSN(t)
@@ -85,13 +96,16 @@ func testServerWithDeps(t *testing.T) (*httptest.Server, *client, *store.Store, 
 		"index.html": &fstest.MapFile{Data: []byte("<!doctype html><html><head></head><body></body></html>")},
 	}
 
-	publicHandler, internalHandler, err := NewServer(st, tokens, enc, uiFS, ServerOptions{
+	opts := ServerOptions{
 		CookieSecure:             false,
 		OrchestratorToken:        "test-orchestrator-token",
 		TargetHosts:              []string{"test-host"},
 		PrometheusPortRangeStart: 9200,
 		PrometheusPortRangeEnd:   9299,
-	})
+	}
+	adjust(&opts)
+
+	publicHandler, internalHandler, err := NewServer(st, tokens, enc, uiFS, opts)
 	if err != nil {
 		t.Fatalf("NewServer() error = %v", err)
 	}
@@ -109,6 +123,9 @@ func testServerWithDeps(t *testing.T) (*httptest.Server, *client, *store.Store, 
 type client struct {
 	base string
 	jar  map[string]string
+	// headers are added to every request, e.g. X-Forwarded-For to pose
+	// as a different client IP behind a trusted proxy.
+	headers map[string]string
 }
 
 func (c *client) do(t *testing.T, method, path string, body any) (*http.Response, map[string]any) {
@@ -130,6 +147,10 @@ func (c *client) do(t *testing.T, method, path string, body any) (*http.Response
 		t.Fatalf("building request: %v", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+
+	for name, value := range c.headers {
+		req.Header.Set(name, value)
+	}
 
 	for name, value := range c.jar {
 		req.AddCookie(&http.Cookie{Name: name, Value: value})
@@ -181,6 +202,8 @@ func (c *client) doList(t *testing.T, method, path string) []map[string]any {
 	return list
 }
 
+// mustCreateAdmin seeds an admin account that has already chosen its own
+// password (must_change_password cleared), so tests can use it at once.
 func mustCreateAdmin(t *testing.T, st *store.Store, email, password string) {
 	t.Helper()
 
@@ -189,8 +212,32 @@ func mustCreateAdmin(t *testing.T, st *store.Store, email, password string) {
 		t.Fatalf("HashPassword() error = %v", err)
 	}
 
-	if _, err := st.CreateUser(context.Background(), email, hash, true); err != nil {
+	u, err := st.CreateUser(context.Background(), email, hash, true)
+	if err != nil {
 		t.Fatalf("CreateUser() error = %v", err)
+	}
+
+	if err := st.SetUserPasswordHash(context.Background(), u.UUID, hash, false, uuid.Nil); err != nil {
+		t.Fatalf("SetUserPasswordHash() error = %v", err)
+	}
+}
+
+// loginUser signs c in and, if the account still has a password set for
+// it by an admin, completes the forced change the way a real user would
+// (keeping the same password), so the session can use the rest of the API.
+func loginUser(t *testing.T, c *client, login, password string) {
+	t.Helper()
+
+	resp, body := c.do(t, "POST", "/api/auth/login", loginRequest{Login: login, Password: password})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("login as %s status = %d, want 200", login, resp.StatusCode)
+	}
+
+	if body["must_change_password"] == true {
+		resp, _ := c.do(t, "PUT", "/api/me/password", setPasswordRequest{CurrentPassword: password, NewPassword: password})
+		if resp.StatusCode != http.StatusNoContent {
+			t.Fatalf("completing forced password change for %s status = %d, want 204", login, resp.StatusCode)
+		}
 	}
 }
 
@@ -236,14 +283,14 @@ func TestNonAdminCannotAccessAdminRoutes(t *testing.T) {
 	defer st.Close()
 	mustCreateAdmin(t, st, "admin@example.com", "adminpass123")
 
-	admin.do(t, "POST", "/api/auth/login", loginRequest{Login: "admin@example.com", Password: "adminpass123"})
+	loginUser(t, admin, "admin@example.com", "adminpass123")
 	resp, _ := admin.do(t, "POST", "/api/admin/users", createUserRequest{Login: "user@example.com", Password: "userpass123"})
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("creating user status = %d, want 201", resp.StatusCode)
 	}
 
 	user := &client{base: admin.base, jar: map[string]string{}}
-	user.do(t, "POST", "/api/auth/login", loginRequest{Login: "user@example.com", Password: "userpass123"})
+	loginUser(t, user, "user@example.com", "userpass123")
 
 	resp, _ = user.do(t, "GET", "/api/admin/users", nil)
 	if resp.StatusCode != http.StatusForbidden {
@@ -265,12 +312,12 @@ func TestCreatingUserAutoCreatesDefaultNode(t *testing.T) {
 	st, _ := store.Open(context.Background(), os.Getenv("TEST_DATABASE_URL"))
 	defer st.Close()
 	mustCreateAdmin(t, st, "admin@example.com", "adminpass123")
-	admin.do(t, "POST", "/api/auth/login", loginRequest{Login: "admin@example.com", Password: "adminpass123"})
+	loginUser(t, admin, "admin@example.com", "adminpass123")
 
 	admin.do(t, "POST", "/api/admin/users", createUserRequest{Login: "user@example.com", Password: "userpass123"})
 
 	user := &client{base: admin.base, jar: map[string]string{}}
-	user.do(t, "POST", "/api/auth/login", loginRequest{Login: "user@example.com", Password: "userpass123"})
+	loginUser(t, user, "user@example.com", "userpass123")
 
 	nodes := user.doList(t, "GET", "/api/nodes")
 
@@ -298,11 +345,11 @@ func TestDefaultNodeCannotBeDeleted(t *testing.T) {
 	st, _ := store.Open(context.Background(), os.Getenv("TEST_DATABASE_URL"))
 	defer st.Close()
 	mustCreateAdmin(t, st, "admin@example.com", "adminpass123")
-	admin.do(t, "POST", "/api/auth/login", loginRequest{Login: "admin@example.com", Password: "adminpass123"})
+	loginUser(t, admin, "admin@example.com", "adminpass123")
 	admin.do(t, "POST", "/api/admin/users", createUserRequest{Login: "user@example.com", Password: "userpass123"})
 
 	user := &client{base: admin.base, jar: map[string]string{}}
-	user.do(t, "POST", "/api/auth/login", loginRequest{Login: "user@example.com", Password: "userpass123"})
+	loginUser(t, user, "user@example.com", "userpass123")
 
 	resp, _ := user.do(t, "DELETE", "/api/nodes/1", nil)
 	if resp.StatusCode != http.StatusConflict {
@@ -315,11 +362,11 @@ func TestNodeServiceOrderSurvivesCreateAndUpdate(t *testing.T) {
 	st, _ := store.Open(context.Background(), os.Getenv("TEST_DATABASE_URL"))
 	defer st.Close()
 	mustCreateAdmin(t, st, "admin@example.com", "adminpass123")
-	admin.do(t, "POST", "/api/auth/login", loginRequest{Login: "admin@example.com", Password: "adminpass123"})
+	loginUser(t, admin, "admin@example.com", "adminpass123")
 	admin.do(t, "POST", "/api/admin/users", createUserRequest{Login: "user@example.com", Password: "userpass123"})
 
 	user := &client{base: admin.base, jar: map[string]string{}}
-	user.do(t, "POST", "/api/auth/login", loginRequest{Login: "user@example.com", Password: "userpass123"})
+	loginUser(t, user, "user@example.com", "userpass123")
 
 	services := []string{"buy_fuel", "marketing", "depart"}
 
@@ -358,11 +405,11 @@ func TestNodeExtraConfigRejectsNonNumericAllianceIDs(t *testing.T) {
 	st, _ := store.Open(context.Background(), os.Getenv("TEST_DATABASE_URL"))
 	defer st.Close()
 	mustCreateAdmin(t, st, "admin@example.com", "adminpass123")
-	admin.do(t, "POST", "/api/auth/login", loginRequest{Login: "admin@example.com", Password: "adminpass123"})
+	loginUser(t, admin, "admin@example.com", "adminpass123")
 	admin.do(t, "POST", "/api/admin/users", createUserRequest{Login: "user@example.com", Password: "userpass123"})
 
 	user := &client{base: admin.base, jar: map[string]string{}}
-	user.do(t, "POST", "/api/auth/login", loginRequest{Login: "user@example.com", Password: "userpass123"})
+	loginUser(t, user, "user@example.com", "userpass123")
 
 	resp, _ := user.do(t, "POST", "/api/nodes", createNodeRequest{
 		Name:         "departure",
@@ -398,11 +445,11 @@ func TestNodeResponseNeverIncludesGamePassword(t *testing.T) {
 	st, _ := store.Open(context.Background(), os.Getenv("TEST_DATABASE_URL"))
 	defer st.Close()
 	mustCreateAdmin(t, st, "admin@example.com", "adminpass123")
-	admin.do(t, "POST", "/api/auth/login", loginRequest{Login: "admin@example.com", Password: "adminpass123"})
+	loginUser(t, admin, "admin@example.com", "adminpass123")
 	admin.do(t, "POST", "/api/admin/users", createUserRequest{Login: "user@example.com", Password: "userpass123"})
 
 	user := &client{base: admin.base, jar: map[string]string{}}
-	user.do(t, "POST", "/api/auth/login", loginRequest{Login: "user@example.com", Password: "userpass123"})
+	loginUser(t, user, "user@example.com", "userpass123")
 
 	_, body := user.do(t, "POST", "/api/nodes", createNodeRequest{
 		Name: "departure", GameUsername: "player1", GamePassword: "supersecret",
@@ -420,11 +467,11 @@ func TestVPNRegionCatalogIsAdminManagedButUserReadable(t *testing.T) {
 	st, _ := store.Open(context.Background(), os.Getenv("TEST_DATABASE_URL"))
 	defer st.Close()
 	mustCreateAdmin(t, st, "admin@example.com", "adminpass123")
-	admin.do(t, "POST", "/api/auth/login", loginRequest{Login: "admin@example.com", Password: "adminpass123"})
+	loginUser(t, admin, "admin@example.com", "adminpass123")
 	admin.do(t, "POST", "/api/admin/users", createUserRequest{Login: "user@example.com", Password: "userpass123"})
 
 	user := &client{base: admin.base, jar: map[string]string{}}
-	user.do(t, "POST", "/api/auth/login", loginRequest{Login: "user@example.com", Password: "userpass123"})
+	loginUser(t, user, "user@example.com", "userpass123")
 
 	// a non-admin cannot curate the catalog.
 	resp, _ := user.do(t, "POST", "/api/admin/vpn-regions", createVPNRegionRequest{Name: "us-east", OVPNConfig: "ovpn-contents"})
@@ -464,11 +511,11 @@ func TestVPNProviderCredentialsAdminOnly(t *testing.T) {
 	st, _ := store.Open(context.Background(), os.Getenv("TEST_DATABASE_URL"))
 	defer st.Close()
 	mustCreateAdmin(t, st, "admin@example.com", "adminpass123")
-	admin.do(t, "POST", "/api/auth/login", loginRequest{Login: "admin@example.com", Password: "adminpass123"})
+	loginUser(t, admin, "admin@example.com", "adminpass123")
 	admin.do(t, "POST", "/api/admin/users", createUserRequest{Login: "user@example.com", Password: "userpass123"})
 
 	user := &client{base: admin.base, jar: map[string]string{}}
-	user.do(t, "POST", "/api/auth/login", loginRequest{Login: "user@example.com", Password: "userpass123"})
+	loginUser(t, user, "user@example.com", "userpass123")
 
 	resp, body := admin.do(t, "GET", "/api/admin/vpn-provider", nil)
 	if resp.StatusCode != http.StatusOK || body["configured"] != false {
@@ -501,14 +548,14 @@ func TestUserSelectsOwnVPNRegionForAllNodes(t *testing.T) {
 	st, _ := store.Open(context.Background(), os.Getenv("TEST_DATABASE_URL"))
 	defer st.Close()
 	mustCreateAdmin(t, st, "admin@example.com", "adminpass123")
-	admin.do(t, "POST", "/api/auth/login", loginRequest{Login: "admin@example.com", Password: "adminpass123"})
+	loginUser(t, admin, "admin@example.com", "adminpass123")
 	admin.do(t, "POST", "/api/admin/users", createUserRequest{Login: "user@example.com", Password: "userpass123"})
 
 	_, region := admin.do(t, "POST", "/api/admin/vpn-regions", createVPNRegionRequest{Name: "us-east", OVPNConfig: "ovpn-contents"})
 	regionID := int64(region["id"].(float64))
 
 	user := &client{base: admin.base, jar: map[string]string{}}
-	user.do(t, "POST", "/api/auth/login", loginRequest{Login: "user@example.com", Password: "userpass123"})
+	loginUser(t, user, "user@example.com", "userpass123")
 
 	// rejecting a nonexistent region id is a 400, not a 500 (FK violation).
 	bogusID := regionID + 999
@@ -559,11 +606,11 @@ func TestPrometheusSettingsAdminOnlyAndMetricsEndpoint(t *testing.T) {
 	st, _ := store.Open(context.Background(), os.Getenv("TEST_DATABASE_URL"))
 	defer st.Close()
 	mustCreateAdmin(t, st, "admin@example.com", "adminpass123")
-	admin.do(t, "POST", "/api/auth/login", loginRequest{Login: "admin@example.com", Password: "adminpass123"})
+	loginUser(t, admin, "admin@example.com", "adminpass123")
 	admin.do(t, "POST", "/api/admin/users", createUserRequest{Login: "user@example.com", Password: "userpass123"})
 
 	user := &client{base: admin.base, jar: map[string]string{}}
-	user.do(t, "POST", "/api/auth/login", loginRequest{Login: "user@example.com", Password: "userpass123"})
+	loginUser(t, user, "user@example.com", "userpass123")
 
 	// unconfigured: /api/metrics reports so, not an error.
 	resp, body := user.do(t, "GET", "/api/metrics", nil)
@@ -606,11 +653,11 @@ func TestNodeCannotBeEnabledUntilConfigured(t *testing.T) {
 	st, _ := store.Open(context.Background(), os.Getenv("TEST_DATABASE_URL"))
 	defer st.Close()
 	mustCreateAdmin(t, st, "admin@example.com", "adminpass123")
-	admin.do(t, "POST", "/api/auth/login", loginRequest{Login: "admin@example.com", Password: "adminpass123"})
+	loginUser(t, admin, "admin@example.com", "adminpass123")
 	admin.do(t, "POST", "/api/admin/users", createUserRequest{Login: "user1", Password: "userpass123"})
 
 	user := &client{base: admin.base, jar: map[string]string{}}
-	user.do(t, "POST", "/api/auth/login", loginRequest{Login: "user1", Password: "userpass123"})
+	loginUser(t, user, "user1", "userpass123")
 
 	nodes := user.doList(t, "GET", "/api/nodes")
 	nodeID := fmt.Sprintf("%.0f", nodes[0]["id"].(float64))
@@ -654,7 +701,7 @@ func TestAdminHasNoNodesOfItsOwnButSeesEveryUsersNodes(t *testing.T) {
 	st, _ := store.Open(context.Background(), os.Getenv("TEST_DATABASE_URL"))
 	defer st.Close()
 	mustCreateAdmin(t, st, "admin@example.com", "adminpass123")
-	admin.do(t, "POST", "/api/auth/login", loginRequest{Login: "admin@example.com", Password: "adminpass123"})
+	loginUser(t, admin, "admin@example.com", "adminpass123")
 	admin.do(t, "POST", "/api/admin/users", createUserRequest{Login: "user1", Password: "userpass123"})
 
 	// requireNonAdminUser rejects the admin's own session on every
@@ -686,7 +733,7 @@ func TestUserDetailAndListIncludeNodeStatsAndLastLogin(t *testing.T) {
 	st, _ := store.Open(context.Background(), os.Getenv("TEST_DATABASE_URL"))
 	defer st.Close()
 	mustCreateAdmin(t, st, "admin", "adminpass123")
-	admin.do(t, "POST", "/api/auth/login", loginRequest{Login: "admin", Password: "adminpass123"})
+	loginUser(t, admin, "admin", "adminpass123")
 	admin.do(t, "POST", "/api/admin/users", createUserRequest{Login: "user1", Password: "userpass123"})
 
 	// list: node stats present, last_login_at nil before user1 ever logs in.
@@ -724,7 +771,7 @@ func TestUserDetailAndListIncludeNodeStatsAndLastLogin(t *testing.T) {
 
 	// user1 logs in - last_login_at now set.
 	user := &client{base: admin.base, jar: map[string]string{}}
-	user.do(t, "POST", "/api/auth/login", loginRequest{Login: "user1", Password: "userpass123"})
+	loginUser(t, user, "user1", "userpass123")
 
 	_, detail = admin.do(t, "GET", "/api/admin/users/"+userUUID, nil)
 	if detail["last_login_at"] == nil {
@@ -737,7 +784,7 @@ func TestAdminResetsUserPassword(t *testing.T) {
 	st, _ := store.Open(context.Background(), os.Getenv("TEST_DATABASE_URL"))
 	defer st.Close()
 	mustCreateAdmin(t, st, "admin", "adminpass123")
-	admin.do(t, "POST", "/api/auth/login", loginRequest{Login: "admin", Password: "adminpass123"})
+	loginUser(t, admin, "admin", "adminpass123")
 	_, created := admin.do(t, "POST", "/api/admin/users", createUserRequest{Login: "user1", Password: "userpass123"})
 	userUUID := created["uuid"].(string)
 
@@ -770,12 +817,12 @@ func TestDisablingUserStopsTheirEnabledNodes(t *testing.T) {
 	st, _ := store.Open(context.Background(), os.Getenv("TEST_DATABASE_URL"))
 	defer st.Close()
 	mustCreateAdmin(t, st, "admin", "adminpass123")
-	admin.do(t, "POST", "/api/auth/login", loginRequest{Login: "admin", Password: "adminpass123"})
+	loginUser(t, admin, "admin", "adminpass123")
 	_, created := admin.do(t, "POST", "/api/admin/users", createUserRequest{Login: "user1", Password: "userpass123"})
 	userUUID := created["uuid"].(string)
 
 	user := &client{base: admin.base, jar: map[string]string{}}
-	user.do(t, "POST", "/api/auth/login", loginRequest{Login: "user1", Password: "userpass123"})
+	loginUser(t, user, "user1", "userpass123")
 
 	nodes := user.doList(t, "GET", "/api/nodes")
 	nodeID := fmt.Sprintf("%.0f", nodes[0]["id"].(float64))
@@ -792,9 +839,14 @@ func TestDisablingUserStopsTheirEnabledNodes(t *testing.T) {
 		t.Fatalf("admin disabling user1 status = %d, want 204", resp.StatusCode)
 	}
 
-	_, body = user.do(t, "GET", "/api/nodes/"+nodeID, nil)
-	if body["enabled"] != false {
-		t.Fatalf("node enabled after owner disabled = %v, want false (disabling a user must stop their nodes)", body["enabled"])
+	// user1's own session ended with the disable, so check the row itself.
+	id, _ := strconv.ParseInt(nodeID, 10, 64)
+	n, err := st.GetNodeByID(context.Background(), id)
+	if err != nil {
+		t.Fatalf("GetNodeByID() error = %v", err)
+	}
+	if n.Enabled {
+		t.Fatal("node still enabled after owner disabled (disabling a user must stop their nodes)")
 	}
 }
 
@@ -808,7 +860,7 @@ func TestAuditLogRecordsAdminAction(t *testing.T) {
 	st, _ := store.Open(context.Background(), os.Getenv("TEST_DATABASE_URL"))
 	defer st.Close()
 	mustCreateAdmin(t, st, "admin", "adminpass123")
-	admin.do(t, "POST", "/api/auth/login", loginRequest{Login: "admin", Password: "adminpass123"})
+	loginUser(t, admin, "admin", "adminpass123")
 	_, created := admin.do(t, "POST", "/api/admin/users", createUserRequest{Login: "user1", Password: "userpass123"})
 	userUUID := created["uuid"].(string)
 
@@ -854,84 +906,62 @@ func TestAuditLogRecordsAdminAction(t *testing.T) {
 	}
 }
 
-// TestDisabledAccountRejectedOnNextWriteNotRead covers requireAuth's
-// disabled-account check (internal/api/middleware.go): a session issued
-// before the account was disabled remains USABLE FOR READS (no DB round
-// trip on every GET, see that middleware's own doc comment), but the very
-// next WRITE attempt is refused and force-logs-out the session - proven
-// here by a GET succeeding right after disable, then a PATCH failing, then
-// a GET *after that* also failing (the cookie itself was cleared, not just
-// that one response).
-func TestDisabledAccountRejectedOnNextWriteNotRead(t *testing.T) {
+// TestDisabledAccountSessionsEndImmediately covers requireAuth's session
+// check (internal/api/middleware.go): disabling an account deletes its
+// sessions, so a session issued before the disable stops working on its
+// very next request, read or write, and stays dead even once the account
+// is re-enabled (a fresh login is needed).
+func TestDisabledAccountSessionsEndImmediately(t *testing.T) {
 	_, admin := testServer(t)
 	st, _ := store.Open(context.Background(), os.Getenv("TEST_DATABASE_URL"))
 	defer st.Close()
 	mustCreateAdmin(t, st, "admin", "adminpass123")
-	admin.do(t, "POST", "/api/auth/login", loginRequest{Login: "admin", Password: "adminpass123"})
+	loginUser(t, admin, "admin", "adminpass123")
 	_, created := admin.do(t, "POST", "/api/admin/users", createUserRequest{Login: "user1", Password: "userpass123"})
 	userUUID := created["uuid"].(string)
 
 	user := &client{base: admin.base, jar: map[string]string{}}
-	user.do(t, "POST", "/api/auth/login", loginRequest{Login: "user1", Password: "userpass123"})
+	loginUser(t, user, "user1", "userpass123")
+	stolen := user.jar[sessionCookieName]
 
 	resp, _ := admin.do(t, "POST", "/api/admin/users/"+userUUID+"/disable", nil)
 	if resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("admin disabling user1 status = %d, want 204", resp.StatusCode)
 	}
 
-	// The read still works - the disabled check only runs on mutating
-	// methods, see requireAuth's doc comment.
-	resp, _ = user.do(t, "GET", "/api/nodes", nil)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET with a pre-disable session status = %d, want 200 (reads aren't re-checked)", resp.StatusCode)
-	}
-
-	// The next WRITE is refused and force-clears the session cookie.
-	name := "won't stick"
-	resp, _ = user.do(t, "PUT", "/api/me/display-name", struct {
-		DisplayName *string `json:"display_name"`
-	}{DisplayName: &name})
-	if resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("PUT with a disabled account's session status = %d, want 401", resp.StatusCode)
-	}
-
-	// The cookie was cleared client-side by that 401 - a subsequent
-	// request (even a GET) now fails too, proving it wasn't just that one
-	// response that was refused.
 	resp, _ = user.do(t, "GET", "/api/nodes", nil)
 	if resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("GET after the force-logout status = %d, want 401 (session cookie should be gone)", resp.StatusCode)
+		t.Fatalf("GET with a pre-disable session status = %d, want 401", resp.StatusCode)
+	}
+
+	resp, _ = admin.do(t, "POST", "/api/admin/users/"+userUUID+"/enable", nil)
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("admin re-enabling user1 status = %d, want 204", resp.StatusCode)
+	}
+
+	replay := &client{base: admin.base, jar: map[string]string{sessionCookieName: stolen}}
+	resp, _ = replay.do(t, "GET", "/api/nodes", nil)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("pre-disable session after re-enable status = %d, want 401 (it was revoked)", resp.StatusCode)
 	}
 }
 
 // TestDeletedAccountRejectedOnNextWrite is
-// TestDisabledAccountRejectedOnNextWriteNotRead's sibling for the other
-// branch of requireAuth's switch (internal/api/middleware.go) - a
-// session issued before the account was DELETED outright.
-//
-// Unlike disabling, deletion has no "reads still work for a while"
-// window: disabling only sets disabled_at on a row that still exists, so
-// handlers that don't specifically check it (most of them) keep working
-// off the JWT's claims alone; deletion removes that row entirely, so ANY
-// handler that resolves the caller's own user record - which includes
-// ordinary reads like handleListNodes's currentUserID lookup - fails on
-// its own, independent of requireAuth. What requireAuth's write-time
-// check actually buys here is consistency: without it, a write handler
-// hitting the same now-missing-row problem (e.g. handleSetMyDisplayName's
-// own currentUserID call) would 500 ("failed to set display name") --
-// requireAuth intercepts first and turns that into a clean, uniform 401 +
-// force-logout instead, the same outcome a disabled account gets.
+// TestDisabledAccountSessionsEndImmediately's sibling for an account
+// DELETED outright: its sessions cascade-delete with the users row, so
+// the very next request gets a clean 401 and the cookie is cleared, never
+// the 500 a handler's own lookup of the missing user would produce.
 func TestDeletedAccountRejectedOnNextWrite(t *testing.T) {
 	_, admin := testServer(t)
 	st, _ := store.Open(context.Background(), os.Getenv("TEST_DATABASE_URL"))
 	defer st.Close()
 	mustCreateAdmin(t, st, "admin", "adminpass123")
-	admin.do(t, "POST", "/api/auth/login", loginRequest{Login: "admin", Password: "adminpass123"})
+	loginUser(t, admin, "admin", "adminpass123")
 	_, created := admin.do(t, "POST", "/api/admin/users", createUserRequest{Login: "user1", Password: "userpass123"})
 	userUUID := created["uuid"].(string)
 
 	user := &client{base: admin.base, jar: map[string]string{}}
-	user.do(t, "POST", "/api/auth/login", loginRequest{Login: "user1", Password: "userpass123"})
+	loginUser(t, user, "user1", "userpass123")
 
 	// Sanity: the session is good before deletion.
 	resp, _ := user.do(t, "GET", "/api/nodes", nil)
@@ -1003,19 +1033,39 @@ func TestSelfServicePasswordAndDisplayName(t *testing.T) {
 	st, _ := store.Open(context.Background(), os.Getenv("TEST_DATABASE_URL"))
 	defer st.Close()
 	mustCreateAdmin(t, st, "admin", "adminpass123")
-	admin.do(t, "POST", "/api/auth/login", loginRequest{Login: "admin", Password: "adminpass123"})
+	loginUser(t, admin, "admin", "adminpass123")
 	admin.do(t, "POST", "/api/admin/users", createUserRequest{Login: "user1", Password: "userpass123"})
 
 	user := &client{base: admin.base, jar: map[string]string{}}
-	user.do(t, "POST", "/api/auth/login", loginRequest{Login: "user1", Password: "userpass123"})
+	loginUser(t, user, "user1", "userpass123")
 
-	resp, _ := user.do(t, "PUT", "/api/me/password", setPasswordRequest{NewPassword: "newpass456"})
+	resp, _ := user.do(t, "PUT", "/api/me/password", setPasswordRequest{NewPassword: "newpass4567"})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("changing own password without the current one status = %d, want 403", resp.StatusCode)
+	}
+
+	resp, _ = user.do(t, "PUT", "/api/me/password", setPasswordRequest{CurrentPassword: "wrong-current", NewPassword: "newpass4567"})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("changing own password with a wrong current one status = %d, want 403", resp.StatusCode)
+	}
+
+	resp, _ = user.do(t, "PUT", "/api/me/password", setPasswordRequest{CurrentPassword: "userpass123", NewPassword: "short"})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("changing own password to a too-short one status = %d, want 400", resp.StatusCode)
+	}
+
+	resp, _ = user.do(t, "PUT", "/api/me/password", setPasswordRequest{CurrentPassword: "userpass123", NewPassword: strings.Repeat("p", 100)})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("changing own password to one over bcrypt's limit status = %d, want 400", resp.StatusCode)
+	}
+
+	resp, _ = user.do(t, "PUT", "/api/me/password", setPasswordRequest{CurrentPassword: "userpass123", NewPassword: "newpass4567"})
 	if resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("changing own password status = %d, want 204", resp.StatusCode)
 	}
 
 	fresh := &client{base: admin.base, jar: map[string]string{}}
-	resp, _ = fresh.do(t, "POST", "/api/auth/login", loginRequest{Login: "user1", Password: "newpass456"})
+	resp, _ = fresh.do(t, "POST", "/api/auth/login", loginRequest{Login: "user1", Password: "newpass4567"})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("login with the new self-set password status = %d, want 200", resp.StatusCode)
 	}
@@ -1037,7 +1087,7 @@ func TestAdminMetricsRequiresUserUUIDAndValidatesIt(t *testing.T) {
 	st, _ := store.Open(context.Background(), os.Getenv("TEST_DATABASE_URL"))
 	defer st.Close()
 	mustCreateAdmin(t, st, "admin", "adminpass123")
-	admin.do(t, "POST", "/api/auth/login", loginRequest{Login: "admin", Password: "adminpass123"})
+	loginUser(t, admin, "admin", "adminpass123")
 	_, created := admin.do(t, "POST", "/api/admin/users", createUserRequest{Login: "user1", Password: "userpass123"})
 	userUUID := created["uuid"].(string)
 
@@ -1063,7 +1113,7 @@ func TestAdminSetsNodeLogLevel(t *testing.T) {
 	st, _ := store.Open(context.Background(), os.Getenv("TEST_DATABASE_URL"))
 	defer st.Close()
 	mustCreateAdmin(t, st, "admin", "adminpass123")
-	admin.do(t, "POST", "/api/auth/login", loginRequest{Login: "admin", Password: "adminpass123"})
+	loginUser(t, admin, "admin", "adminpass123")
 	_, userBody := admin.do(t, "POST", "/api/admin/users", createUserRequest{Login: "user1", Password: "userpass123"})
 	userUUID := userBody["uuid"].(string)
 
@@ -1114,7 +1164,7 @@ func TestLoginBruteForceBanAndUnlock(t *testing.T) {
 	st, _ := store.Open(context.Background(), os.Getenv("TEST_DATABASE_URL"))
 	defer st.Close()
 	mustCreateAdmin(t, st, "admin", "adminpass123")
-	admin.do(t, "POST", "/api/auth/login", loginRequest{Login: "admin", Password: "adminpass123"})
+	loginUser(t, admin, "admin", "adminpass123")
 	_, created := admin.do(t, "POST", "/api/admin/users", createUserRequest{Login: "user1", Password: "userpass123"})
 	userUUID := created["uuid"].(string)
 
@@ -1178,7 +1228,7 @@ func TestLoginGuardSeparatesPasswordGuessingFromLoginGuessing(t *testing.T) {
 	st, _ := store.Open(context.Background(), os.Getenv("TEST_DATABASE_URL"))
 	defer st.Close()
 	mustCreateAdmin(t, st, "admin", "adminpass123")
-	admin.do(t, "POST", "/api/auth/login", loginRequest{Login: "admin", Password: "adminpass123"})
+	loginUser(t, admin, "admin", "adminpass123")
 	admin.do(t, "POST", "/api/admin/users", createUserRequest{Login: "user1", Password: "userpass123"})
 
 	// Case 1: maxFailedLoginAttempts wrong passwords against the SAME
@@ -1232,7 +1282,7 @@ func TestLoginGuardBansIPForSustainedHammeringOfFewLogins(t *testing.T) {
 	st, _ := store.Open(context.Background(), os.Getenv("TEST_DATABASE_URL"))
 	defer st.Close()
 	mustCreateAdmin(t, st, "admin", "adminpass123")
-	admin.do(t, "POST", "/api/auth/login", loginRequest{Login: "admin", Password: "adminpass123"})
+	loginUser(t, admin, "admin", "adminpass123")
 	admin.do(t, "POST", "/api/admin/users", createUserRequest{Login: "abc", Password: "abcpass1234"})
 
 	c := &client{base: admin.base, jar: map[string]string{}}
@@ -1272,7 +1322,7 @@ func TestAdminCreatesAnotherAdminAndDisablesFirst(t *testing.T) {
 	st, _ := store.Open(context.Background(), os.Getenv("TEST_DATABASE_URL"))
 	defer st.Close()
 	mustCreateAdmin(t, st, "admin", "adminpass123")
-	admin.do(t, "POST", "/api/auth/login", loginRequest{Login: "admin", Password: "adminpass123"})
+	loginUser(t, admin, "admin", "adminpass123")
 
 	resp, created := admin.do(t, "POST", "/api/admin/users", map[string]any{
 		"login":    "second_admin",
@@ -1293,10 +1343,7 @@ func TestAdminCreatesAnotherAdminAndDisablesFirst(t *testing.T) {
 	}
 
 	secondAdmin := &client{base: admin.base, jar: map[string]string{}}
-	resp, _ = secondAdmin.do(t, "POST", "/api/auth/login", loginRequest{Login: "second_admin", Password: "secondpass123"})
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("second admin login status = %d, want 200", resp.StatusCode)
-	}
+	loginUser(t, secondAdmin, "second_admin", "secondpass123")
 
 	_, firstAdminSelf := admin.do(t, "GET", "/api/me", nil)
 	firstAdminUUID := firstAdminSelf["uuid"].(string)

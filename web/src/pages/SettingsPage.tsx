@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { authApi } from '../api/auth'
 import { ApiError } from '../api/client'
 import { addPasskey, passkeysApi } from '../api/passkeys'
+import { passwordChangeErrorKey } from '../lib/passwordErrors'
 import { useAuth } from '../auth/AuthContext'
 import { vpnRegionsApi } from '../api/vpnRegions'
 import type { LoginActivityEntry, Passkey, VPNRegion } from '../api/types'
@@ -78,6 +79,7 @@ function AccountSection() {
   const [displayName, setDisplayName] = useState(user?.display_name ?? '')
   const [savingName, setSavingName] = useState(false)
 
+  const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [passwordError, setPasswordError] = useState<string | undefined>(undefined)
@@ -111,12 +113,13 @@ function AccountSection() {
     setSavingPassword(true)
 
     try {
-      await authApi.setMyPassword({ new_password: newPassword })
+      await authApi.setMyPassword({ current_password: currentPassword, new_password: newPassword })
+      setCurrentPassword('')
       setNewPassword('')
       setConfirmPassword('')
       toast.success(t('settings.passwordChanged'))
-    } catch {
-      setPasswordError(t('settings.errors.passwordChangeFailed'))
+    } catch (err) {
+      setPasswordError(t(passwordChangeErrorKey(err)))
     } finally {
       setSavingPassword(false)
     }
@@ -158,9 +161,18 @@ function AccountSection() {
         <form onSubmit={(e) => void handleChangePassword(e)} className="flex flex-col gap-2">
           <Label>{t('settings.changePassword')}</Label>
           <PasswordInput
+            value={currentPassword}
+            onChange={(e) => setCurrentPassword(e.target.value)}
+            placeholder={t('settings.currentPassword')}
+            autoComplete="current-password"
+            required
+          />
+          <PasswordInput
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
             placeholder={t('settings.newPassword')}
+            autoComplete="new-password"
+            minLength={10}
             required
           />
           <PasswordInput
@@ -169,6 +181,7 @@ function AccountSection() {
             placeholder={t('settings.confirmPassword')}
             required
           />
+          <p className="text-xs text-muted-foreground">{t('settings.passwordRules')}</p>
           {passwordError && (
             <p role="alert" className="text-sm text-destructive">
               {passwordError}
@@ -192,6 +205,7 @@ function PasskeysSection() {
   const [passkeys, setPasskeys] = useState<Passkey[]>([])
   const [loading, setLoading] = useState(true)
   const [name, setName] = useState('')
+  const [password, setPassword] = useState('')
   const [adding, setAdding] = useState(false)
   const [deletingID, setDeletingID] = useState<number | undefined>(undefined)
   const [confirmDeleteID, setConfirmDeleteID] = useState<number | undefined>(undefined)
@@ -214,12 +228,13 @@ function PasskeysSection() {
     setAdding(true)
 
     try {
-      await addPasskey(name || navigator.userAgent)
+      await addPasskey(name || navigator.userAgent, password)
       setName('')
+      setPassword('')
       await load()
       toast.success(t('settings.saved'))
-    } catch {
-      toast.error(t('passkeys.addError'))
+    } catch (err) {
+      toast.error(t(err instanceof ApiError && err.status === 403 ? 'passkeys.wrongPassword' : 'passkeys.addError'))
     } finally {
       setAdding(false)
     }
@@ -282,6 +297,14 @@ function PasskeysSection() {
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder={t('passkeys.namePrompt')}
+            className="sm:flex-1"
+          />
+          <PasswordInput
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder={t('passkeys.passwordPlaceholder')}
+            autoComplete="current-password"
+            required
             className="sm:flex-1"
           />
           <Button type="submit" variant="outline" disabled={adding} className="w-fit">

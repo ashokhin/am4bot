@@ -146,9 +146,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, err := s.tokens.Issue(u.UUID, u.Login, u.IsAdmin)
+	token, err := s.startSession(r, u)
 	if err != nil {
-		slog.Error("issuing session token", "error", err)
+		slog.Error("starting session", "user_uuid", u.UUID, "error", err)
 		writeError(w, http.StatusInternalServerError, "login failed")
 
 		return
@@ -170,9 +170,36 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, toUserResponse(u, s.recordSuccessfulLogin(r, u)))
 }
 
+// handleLogout ends the caller's server-side session, so the cookie stops
+// working even if a copy of it was taken, and clears the cookie. A
+// missing, invalid or already-ended session still logs out cleanly.
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if cookie, err := r.Cookie(sessionCookieName); err == nil {
+		if claims, err := s.tokens.Verify(cookie.Value); err == nil {
+			if sessionID, err := claims.SessionID(); err == nil {
+				if err := s.store.DeleteSession(r.Context(), sessionID); err != nil {
+					slog.Error("ending session on logout", "user_uuid", claims.UserUUID, "error", err)
+					writeError(w, http.StatusInternalServerError, "logout failed")
+
+					return
+				}
+			}
+		}
+	}
+
 	s.clearSessionCookie(w)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// startSession creates a server-side session for u and returns the signed
+// token for its cookie.
+func (s *Server) startSession(r *http.Request, u *store.User) (string, error) {
+	sess, err := s.store.CreateSession(r.Context(), u.ID, auth.TokenTTL)
+	if err != nil {
+		return "", err
+	}
+
+	return s.tokens.Issue(sess.ID, u.UUID, u.Login, u.IsAdmin)
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {

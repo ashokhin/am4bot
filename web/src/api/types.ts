@@ -108,6 +108,9 @@ export interface ResetUserPasswordRequest {
 }
 
 export interface SetMyPasswordRequest {
+  // Always required: a session alone must not be enough to change the
+  // password (see handleSetMyPassword on the Go side).
+  current_password: string
   new_password: string
 }
 

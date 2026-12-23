@@ -10,20 +10,23 @@ import (
 	"github.com/ashokhin/am4bot/internal/store"
 )
 
+// setPasswordRequest is PUT /api/me/password's body.
 type setPasswordRequest struct {
-	NewPassword string `json:"new_password"`
+	CurrentPassword string `json:"current_password"`
+	NewPassword     string `json:"new_password"`
 }
 
 // handleSetMyPassword is self-service for ANY signed-in user, admin
-// included - covers both the forced first-password-change flow (right
-// after a login that already proved they know their current password,
-// see User.MustChangePassword's doc comment) and a voluntary change from
-// Settings. No current-password check: the session cookie itself is
-// already proof of who's asking, and re-asking for a password the caller
-// either just typed at login or already knows is redundant friction for
-// this small, trusted-users deployment. Unlike handleResetUserPassword
-// (admin-only, for when a user is locked out and can't authenticate at
-// all), this always acts on the CALLER's own account.
+// included - covers both the forced first-password-change flow (see
+// User.MustChangePassword's doc comment) and a voluntary change from
+// Settings. Unlike handleResetUserPassword (admin-only, for when a user
+// is locked out and can't authenticate at all), this always acts on the
+// CALLER's own account.
+//
+// The current password is required even though the session already
+// identifies the caller: otherwise anyone holding a stolen session
+// cookie could set a password of their own and lock the owner out. Every
+// other session of the account is signed out; the caller's own stays.
 func (s *Server) handleSetMyPassword(w http.ResponseWriter, r *http.Request) {
 	claims := claimsFromContext(r.Context())
 
@@ -40,6 +43,26 @@ func (s *Server) handleSetMyPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := auth.ValidateNewPassword(req.NewPassword); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+
+		return
+	}
+
+	u, err := s.store.GetUserByUUID(r.Context(), claims.UserUUID)
+	if err != nil {
+		slog.Error("loading user for password change", "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to change password")
+
+		return
+	}
+
+	if !auth.VerifyPassword(u.PasswordHash, req.CurrentPassword) {
+		writeError(w, http.StatusForbidden, "current password is incorrect")
+
+		return
+	}
+
 	newHash, err := auth.HashPassword(req.NewPassword)
 	if err != nil {
 		slog.Error("hashing new password", "error", err)
@@ -48,7 +71,8 @@ func (s *Server) handleSetMyPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.store.SetUserPasswordHash(r.Context(), claims.UserUUID, newHash, false); err != nil {
+	keep := sessionFromContext(r.Context()).ID
+	if err := s.store.SetUserPasswordHash(r.Context(), claims.UserUUID, newHash, false, keep); err != nil {
 		slog.Error("setting new password", "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to change password")
 
