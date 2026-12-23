@@ -42,7 +42,7 @@ func TestSessionLifecycle(t *testing.T) {
 	}
 }
 
-func TestExpiredSessionsAreInactiveAndCleanedUp(t *testing.T) {
+func TestExpiredSessionsAreInactiveAndPruned(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()
 
@@ -64,8 +64,8 @@ func TestExpiredSessionsAreInactiveAndCleanedUp(t *testing.T) {
 		t.Fatalf("GetActiveSession() of an expired session error = %v, want ErrNotFound", err)
 	}
 
-	if _, err := s.CreateSession(ctx, u.ID, time.Hour); err != nil {
-		t.Fatalf("CreateSession() error = %v", err)
+	if _, err := s.PruneHistory(ctx, RetentionPolicy{}); err != nil {
+		t.Fatalf("PruneHistory() error = %v", err)
 	}
 
 	var left int
@@ -73,7 +73,7 @@ func TestExpiredSessionsAreInactiveAndCleanedUp(t *testing.T) {
 		t.Fatalf("counting sessions: %v", err)
 	}
 	if left != 0 {
-		t.Fatal("expired session row still present after the next CreateSession")
+		t.Fatal("expired session row still present after PruneHistory")
 	}
 }
 

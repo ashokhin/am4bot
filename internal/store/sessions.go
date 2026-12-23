@@ -20,15 +20,9 @@ type Session struct {
 	ExpiresAt time.Time `db:"expires_at"`
 }
 
-// CreateSession starts a session for userID lasting ttl, and deletes
-// every already-expired session of any user on the way (cheap with the
-// expires_at index, and keeps the table from growing without a separate
-// cleanup job).
+// CreateSession starts a session for userID lasting ttl. Expired sessions
+// are deleted by PruneHistory, not here.
 func (s *Store) CreateSession(ctx context.Context, userID int64, ttl time.Duration) (*Session, error) {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at < now()`); err != nil {
-		return nil, fmt.Errorf("deleting expired sessions: %w", err)
-	}
-
 	var sess Session
 
 	if err := s.db.GetContext(ctx, &sess, `
