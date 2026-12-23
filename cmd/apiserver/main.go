@@ -60,7 +60,14 @@ var (
 					Default("9200").Int()
 	prometheusPortRangeEnd = kingpin.Flag("prometheus-port-range-end", "End (inclusive) of the port range allocated to nodes' Prometheus endpoints.").
 				Default("9299").Int()
+	loginHistoryRetentionDays = kingpin.Flag("retention.login-history-days", "Days to keep sign-in history (login attempts and past bans) before deleting it. 0 keeps it forever.").
+					Envar("RETENTION_LOGIN_HISTORY_DAYS").Default("90").Int()
+	operationsRetentionDays = kingpin.Flag("retention.operations-days", "Days to keep finished (succeeded or failed) node operations before deleting them. Pending and running ones are never deleted. 0 keeps them forever.").
+				Envar("RETENTION_OPERATIONS_DAYS").Default("30").Int()
 )
+
+// retentionInterval is how often runRetention prunes old history.
+const retentionInterval = time.Hour
 
 func main() {
 	kingpin.Parse()
@@ -166,6 +173,18 @@ func run() error {
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    1 << 20, // 1 MiB
 	}
+
+	if *loginHistoryRetentionDays < 0 || *operationsRetentionDays < 0 {
+		return errors.New("--retention.* days must not be negative")
+	}
+
+	retention := store.RetentionPolicy{
+		LoginHistory:       time.Duration(*loginHistoryRetentionDays) * 24 * time.Hour,
+		FinishedOperations: time.Duration(*operationsRetentionDays) * 24 * time.Hour,
+	}
+	go runRetention(ctx, func(ctx context.Context) (store.PruneResult, error) {
+		return st.PruneHistory(ctx, retention)
+	}, retentionInterval)
 
 	go func() {
 		<-ctx.Done()
@@ -345,4 +364,35 @@ func ensureBootstrapAdmin(ctx context.Context, st *store.Store) (string, error) 
 		"login", bootstrapAdminLogin, "password", password)
 
 	return password, nil
+}
+
+// runRetention calls prune (the store's PruneHistory with the configured
+// policy) once at startup and then every interval, until ctx is
+// cancelled. A failed run is logged and retried on
+// the next tick: pruning is housekeeping and must never take the server
+// down.
+func runRetention(ctx context.Context, prune func(context.Context) (store.PruneResult, error), interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for {
+		res, err := prune(ctx)
+		switch {
+		case err != nil && ctx.Err() == nil:
+			slog.Error("pruning old history", "error", err)
+		case err == nil && res.Total() > 0:
+			slog.Info("pruned old history",
+				"login_attempts", res.LoginAttempts,
+				"login_ban_events", res.LoginBanEvents,
+				"expired_login_bans", res.ExpiredLoginBans,
+				"finished_operations", res.FinishedOperations,
+				"expired_sessions", res.ExpiredSessions)
+		}
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }

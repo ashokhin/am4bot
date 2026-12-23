@@ -561,6 +561,8 @@ still point at bare `/healthz`/`/readyz`, not the prefixed path.
 | `--target-host` | `TARGET_HOSTS` | yes | | Repeatable. A host label new nodes may be assigned to (round-robin by node id). Purely informational today - see [Known limitations](#known-limitations). |
 | `--prometheus-port-range-start` | | | `9200` | Start of the port range allocated to nodes' Prometheus endpoints. |
 | `--prometheus-port-range-end` | | | `9299` | End (inclusive) of that range. |
+| `--retention.login-history-days` | `RETENTION_LOGIN_HISTORY_DAYS` | | `90` | Days to keep sign-in history (login attempts, past bans) shown on the admin's user page. Checked hourly; `0` keeps it forever. Expired bans and sessions are always deleted. |
+| `--retention.operations-days` | `RETENTION_OPERATIONS_DAYS` | | `30` | Days to keep finished (succeeded or failed) node operations. Pending and running ones are the orchestrator's queue and are never deleted. `0` keeps them forever. |
 
 ### `orchestrator`
 
