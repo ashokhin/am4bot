@@ -110,6 +110,12 @@ func (w webAuthnUser) WebAuthnCredentials() []webauthn.Credential {
 // linger in memory indefinitely.
 const webAuthnSessionTTL = 5 * time.Minute
 
+// maxWebAuthnSessions caps how many ceremonies may be in progress at once.
+// Starting a discoverable login needs no authentication, so without a cap
+// anyone could grow this map without bound by calling login/begin in a
+// loop. Far above what a handful of real users ever need at the same time.
+const maxWebAuthnSessions = 10_000
+
 // webAuthnSessions holds in-progress WebAuthn ceremonies between their
 // Begin and Finish calls. In-memory, not persisted - same tradeoff as
 // LoginGuard's in-memory counters (see its own doc comment): fine for
@@ -137,12 +143,22 @@ func newWebAuthnSessions() *webAuthnSessions {
 	return &webAuthnSessions{byKey: make(map[string]webAuthnSessionEntry)}
 }
 
-func (s *webAuthnSessions) put(key string, data *webauthn.SessionData) {
+// put stores data under key for webAuthnSessionTTL. It reports false,
+// storing nothing, when maxWebAuthnSessions unexpired ceremonies are
+// already in progress; replacing an existing key is always allowed.
+func (s *webAuthnSessions) put(key string, data *webauthn.SessionData) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	s.evictExpiredLocked()
+
+	if _, exists := s.byKey[key]; !exists && len(s.byKey) >= maxWebAuthnSessions {
+		return false
+	}
+
 	s.byKey[key] = webAuthnSessionEntry{data: *data, expires: time.Now().Add(webAuthnSessionTTL)}
+
+	return true
 }
 
 // take returns and removes the session for key - a ceremony's Finish step

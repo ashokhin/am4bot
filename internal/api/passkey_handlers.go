@@ -71,7 +71,12 @@ func (s *Server) handlePasskeyRegisterBegin(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	s.webAuthnSess.put(userUUIDKey(u.UUID), session)
+	if !s.webAuthnSess.put(userUUIDKey(u.UUID), session) {
+		writeTooManyCeremonies(w)
+
+		return
+	}
+
 	writeJSON(w, http.StatusOK, creation)
 }
 
@@ -110,6 +115,8 @@ func (s *Server) handlePasskeyRegisterFinish(w http.ResponseWriter, r *http.Requ
 
 		return
 	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
 
 	cred, err := s.webAuthn.FinishRegistration(wu, session, r)
 	if err != nil {
@@ -265,7 +272,12 @@ func (s *Server) handlePasskeyLoginBegin(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	s.webAuthnSess.put(flowID, session)
+	if !s.webAuthnSess.put(flowID, session) {
+		writeTooManyCeremonies(w)
+
+		return
+	}
+
 	writeJSON(w, http.StatusOK, struct {
 		FlowID    string                        `json:"flow_id"`
 		Assertion *protocol.CredentialAssertion `json:"assertion"`
@@ -314,6 +326,8 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 		return wu, nil
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
+
 	_, cred, err := s.webAuthn.FinishPasskeyLogin(handler, session, r)
 	if err != nil {
 		slog.Warn("finishing passkey login", "error", err)
@@ -361,4 +375,12 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 
 	s.setSessionCookie(w, token)
 	writeJSON(w, http.StatusOK, toUserResponse(resolved, s.recordSuccessfulLogin(r, resolved)))
+}
+
+// writeTooManyCeremonies answers a Begin request refused because
+// maxWebAuthnSessions ceremonies are already in progress.
+func writeTooManyCeremonies(w http.ResponseWriter) {
+	slog.Warn("refusing passkey ceremony: too many in progress", "limit", maxWebAuthnSessions)
+	w.Header().Set("Retry-After", "60")
+	writeError(w, http.StatusServiceUnavailable, "too many passkey sign-ins in progress, please retry shortly")
 }
