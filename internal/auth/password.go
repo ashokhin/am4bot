@@ -6,6 +6,7 @@ package auth
 
 import (
 	"fmt"
+	"sync"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -28,4 +29,29 @@ func HashPassword(plaintext string) (string, error) {
 // failed" without echoing it back to the user.
 func VerifyPassword(hash, plaintext string) bool {
 	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(plaintext)) == nil
+}
+
+// dummyPasswordHash is a bcrypt hash of a random value nobody knows, at
+// the same cost HashPassword uses, so comparing against it costs exactly
+// as much CPU time as checking a real account's password.
+var dummyPasswordHash = sync.OnceValue(func() []byte {
+	hash, err := bcrypt.GenerateFromPassword([]byte("am4bot timing-equalization dummy"), bcrypt.DefaultCost)
+	if err != nil {
+		// GenerateFromPassword only fails for an invalid cost or an
+		// over-long password, neither of which can happen here.
+		panic(fmt.Sprintf("auth: generating dummy password hash: %v", err))
+	}
+
+	return hash
+})
+
+// VerifyNoAccount spends the same time VerifyPassword spends on a real
+// account, and always reports false. Login handlers call it when there is
+// no usable account to check plaintext against (no such login, or a
+// disabled one), so response timing can't tell a caller which logins
+// exist.
+func VerifyNoAccount(plaintext string) bool {
+	_ = bcrypt.CompareHashAndPassword(dummyPasswordHash(), []byte(plaintext))
+
+	return false
 }

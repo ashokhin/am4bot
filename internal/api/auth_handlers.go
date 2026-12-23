@@ -97,10 +97,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Deliberately identical error for "no such user" and "wrong
-	// password", and no early-return time difference worth exploiting
-	// beyond what bcrypt's own constant-time compare already avoids --
-	// never reveal whether a login is registered.
+	// Deliberately identical error for "no such user", "disabled" and
+	// "wrong password", and a bcrypt comparison on every path (against a
+	// dummy hash when there's no usable account, see
+	// auth.VerifyNoAccount) - skipping it would make those cases answer
+	// tens of milliseconds faster and reveal which logins are registered.
 	const badCreds = "invalid login or password"
 
 	fail := func() {
@@ -126,12 +127,20 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			slog.Error("looking up user for login", "error", err)
 		}
 
+		auth.VerifyNoAccount(req.Password)
 		fail()
 
 		return
 	}
 
-	if u.DisabledAt != nil || !auth.VerifyPassword(u.PasswordHash, req.Password) {
+	var passwordOK bool
+	if u.DisabledAt != nil {
+		passwordOK = auth.VerifyNoAccount(req.Password)
+	} else {
+		passwordOK = auth.VerifyPassword(u.PasswordHash, req.Password)
+	}
+
+	if !passwordOK {
 		fail()
 
 		return
