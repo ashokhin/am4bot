@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"sync"
 	"testing"
+	"time"
 )
 
 func mustCreateNodeForOps(t *testing.T, s *Store) *Node {
@@ -200,5 +201,97 @@ func TestClaimPendingOperationsIsConcurrencySafe(t *testing.T) {
 		if count != 1 {
 			t.Fatalf("operation %d claimed %d times, want exactly 1", id, count)
 		}
+	}
+}
+
+func TestReleaseOperationsMakesThemClaimableAgain(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+
+	n := mustCreateNodeForOps(t, s)
+
+	released, err := s.EnqueueOperation(ctx, n.ID, OpReconcile, nil)
+	if err != nil {
+		t.Fatalf("EnqueueOperation() error = %v", err)
+	}
+	finished, err := s.EnqueueOperation(ctx, n.ID, OpReconcile, nil)
+	if err != nil {
+		t.Fatalf("EnqueueOperation() error = %v", err)
+	}
+
+	if _, err := s.ClaimPendingOperations(ctx, 10); err != nil {
+		t.Fatalf("ClaimPendingOperations() error = %v", err)
+	}
+	if err := s.FinishOperation(ctx, finished.ID, true, nil); err != nil {
+		t.Fatalf("FinishOperation() error = %v", err)
+	}
+
+	// Releasing an already-finished operation must not resurrect it.
+	if err := s.ReleaseOperations(ctx, []int64{released.ID, finished.ID}); err != nil {
+		t.Fatalf("ReleaseOperations() error = %v", err)
+	}
+
+	reclaimed, err := s.ClaimPendingOperations(ctx, 10)
+	if err != nil {
+		t.Fatalf("ClaimPendingOperations() error = %v", err)
+	}
+	if len(reclaimed) != 1 || reclaimed[0].ID != released.ID {
+		t.Fatalf("reclaimed = %+v, want only operation %d", reclaimed, released.ID)
+	}
+
+	if err := s.ReleaseOperations(ctx, nil); err != nil {
+		t.Fatalf("ReleaseOperations(nil) error = %v", err)
+	}
+}
+
+func TestRequeueStaleOperationsOnlyTouchesOldRunningOnes(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+
+	n := mustCreateNodeForOps(t, s)
+
+	stale, err := s.EnqueueOperation(ctx, n.ID, OpReconcile, nil)
+	if err != nil {
+		t.Fatalf("EnqueueOperation() error = %v", err)
+	}
+	fresh, err := s.EnqueueOperation(ctx, n.ID, OpReconcile, nil)
+	if err != nil {
+		t.Fatalf("EnqueueOperation() error = %v", err)
+	}
+	oldFailed, err := s.EnqueueOperation(ctx, n.ID, OpReconcile, nil)
+	if err != nil {
+		t.Fatalf("EnqueueOperation() error = %v", err)
+	}
+
+	if _, err := s.ClaimPendingOperations(ctx, 10); err != nil {
+		t.Fatalf("ClaimPendingOperations() error = %v", err)
+	}
+	if err := s.FinishOperation(ctx, oldFailed.ID, false, nil); err != nil {
+		t.Fatalf("FinishOperation() error = %v", err)
+	}
+
+	// Backdate two rows as if an orchestrator claimed them an hour ago and
+	// then died: one still running (orphaned), one that did finish.
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE node_operations SET updated_at = now() - interval '1 hour' WHERE id = ANY($1)`,
+		[]int64{stale.ID, oldFailed.ID},
+	); err != nil {
+		t.Fatalf("backdating operations: %v", err)
+	}
+
+	n2, err := s.RequeueStaleOperations(ctx, 30*time.Minute)
+	if err != nil {
+		t.Fatalf("RequeueStaleOperations() error = %v", err)
+	}
+	if n2 != 1 {
+		t.Fatalf("RequeueStaleOperations() = %d, want 1", n2)
+	}
+
+	reclaimed, err := s.ClaimPendingOperations(ctx, 10)
+	if err != nil {
+		t.Fatalf("ClaimPendingOperations() error = %v", err)
+	}
+	if len(reclaimed) != 1 || reclaimed[0].ID != stale.ID {
+		t.Fatalf("reclaimed = %+v, want only the stale operation %d (fresh one is %d)", reclaimed, stale.ID, fresh.ID)
 	}
 }

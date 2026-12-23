@@ -552,8 +552,10 @@ still point at bare `/healthz`/`/readyz`, not the prefixed path.
 | `--ambot-image` | `AMBOT_IMAGE` | | `ashokhin/am4bot:latest` | Image every node's `ambot` container runs. |
 | `--ambot-pull-policy` | `AMBOT_PULL_POLICY` | | `always` | `docker compose` `pull_policy` for that image - `always` in production, `missing`/`never` for a local-only dev build. |
 | `--ambot-config-api-url` | `AMBOT_CONFIG_API_URL` | yes | | URL **inside each node's own container** that reaches apiserver's internal config endpoint - usually different from `--api-base-url` (a separate compose network per node; see the compose examples). |
+| `--vpn-image` | `VPN_IMAGE` | | `qmcgaw/gluetun:v3` | Image every node's VPN container runs (only for users with a VPN region). Pinned to gluetun's major version tag so an upstream breaking release doesn't reach running nodes unannounced. Shares `--ambot-pull-policy`. |
 | `--poll-interval` | | | `10s` | How long to wait between queue polls when there was nothing to do. |
 | `--batch-size` | | | `5` | Max operations claimed per poll. |
+| `--operation-timeout` | `OPERATION_TIMEOUT` | | `10m` | Upper bound on one queued job (a `docker compose` run, image pull included); a job that takes longer is aborted and recorded as failed. A job still marked running after twice this long (its orchestrator process crashed or was killed) goes back to the queue. A job interrupted by a normal shutdown goes back to the queue immediately. |
 | `--prometheus-sd-file` | `PROMETHEUS_SD_FILE` | | unset (disabled) | Path to regenerate a Prometheus `file_sd_config` targets file at after every processed job - see [Metrics](#metrics). |
 
 ### `ambot`, hosted mode

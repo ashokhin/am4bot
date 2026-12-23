@@ -141,3 +141,50 @@ func (s *Store) FinishOperation(ctx context.Context, id int64, succeeded bool, e
 
 	return checkRowsAffected(res, "node operation")
 }
+
+// ReleaseOperations puts claimed operations back to pending so the next
+// ClaimPendingOperations call (by this or any other orchestrator process)
+// picks them up again. For operations an orchestrator claimed but was
+// interrupted before finishing, e.g. by a shutdown signal: they never
+// failed, so recording them as failed would silently drop the change
+// they carry. Only rows still marked running are touched, so releasing
+// an operation that has already finished is a no-op.
+func (s *Store) ReleaseOperations(ctx context.Context, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE node_operations SET status = $1, updated_at = now() WHERE id = ANY($2) AND status = $3`,
+		StatusPending, ids, StatusRunning,
+	); err != nil {
+		return fmt.Errorf("releasing operations %v: %w", ids, err)
+	}
+
+	return nil
+}
+
+// RequeueStaleOperations puts every operation that has been running for
+// longer than olderThan back to pending and returns how many it moved.
+// This recovers operations orphaned by an orchestrator process that died
+// without a chance to finish or release them (a crash, SIGKILL, host
+// reboot). olderThan must comfortably exceed the longest time a healthy
+// orchestrator can spend on one operation, or a slow but live operation
+// would be handed to a second process while the first is still on it.
+func (s *Store) RequeueStaleOperations(ctx context.Context, olderThan time.Duration) (int64, error) {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE node_operations SET status = $1, updated_at = now()
+		 WHERE status = $2 AND updated_at < now() - make_interval(secs => $3)`,
+		StatusPending, StatusRunning, olderThan.Seconds(),
+	)
+	if err != nil {
+		return 0, fmt.Errorf("requeueing stale operations: %w", err)
+	}
+
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("requeueing stale operations: %w", err)
+	}
+
+	return n, nil
+}

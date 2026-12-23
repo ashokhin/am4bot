@@ -143,7 +143,7 @@ func (r *reconciler) addVPNService(compose *composeFile, dir string, bundle *api
 	}
 
 	compose.Services[vpnServiceName] = composeService{
-		Image:         "qmcgaw/gluetun",
+		Image:         r.vpnImage,
 		ContainerName: bundle.VPNContainerName,
 		PullPolicy:    r.ambotPullPolicy,
 		Restart:       "unless-stopped",

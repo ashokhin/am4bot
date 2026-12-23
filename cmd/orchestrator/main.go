@@ -26,6 +26,16 @@ import (
 
 const appName = "orchestrator"
 
+// defaultVPNImage is --vpn-image's default: gluetun's v3 tag follows the
+// latest v3.x release, unlike "latest", which tracks its development
+// branch.
+const defaultVPNImage = "qmcgaw/gluetun:v3"
+
+// releaseTimeout bounds the database update that hands interrupted
+// operations back to the queue during shutdown, when the process's own
+// context is already cancelled.
+const releaseTimeout = 10 * time.Second
+
 var (
 	databaseURL = kingpin.Flag("database-url", "Postgres connection string.").
 			Envar("DATABASE_URL").Required().String()
@@ -45,12 +55,20 @@ var (
 			Default("10s").Duration()
 	batchSize = kingpin.Flag("batch-size", "Maximum number of operations to claim per poll.").
 			Default("5").Int()
+	vpnImage = kingpin.Flag("vpn-image", "Docker image to run for each node's VPN (gluetun) container, when the node's owner has a VPN region. Pinned to a major version tag by default so a breaking upstream release can't reach running nodes unannounced.").
+			Envar("VPN_IMAGE").Default(defaultVPNImage).String()
+	operationTimeout = kingpin.Flag("operation-timeout", "Upper bound on how long one queued operation (a docker compose run, image pull included) may take before it is aborted and recorded as failed. Operations left running for twice this long, e.g. by an orchestrator process that crashed, are put back in the queue.").
+				Envar("OPERATION_TIMEOUT").Default("10m").Duration()
 	prometheusSDFile = kingpin.Flag("prometheus-sd-file", "Path to regenerate a Prometheus file_sd_config targets file at after every processed operation, labelling each node's scrape target with its owning user_uuid (see apiserver's /api/metrics endpoint). Unset disables this.").
 				Envar("PROMETHEUS_SD_FILE").String()
 )
 
 func main() {
 	kingpin.Parse()
+
+	if *operationTimeout <= 0 {
+		kingpin.Fatalf("--operation-timeout must be positive, got %s", *operationTimeout)
+	}
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
@@ -79,11 +97,13 @@ func run() error {
 		ambotImage:        *ambotImage,
 		ambotConfigAPIURL: *ambotConfigAPIURL,
 		ambotPullPolicy:   *ambotPullPolicy,
+		vpnImage:          *vpnImage,
+		operationTimeout:  *operationTimeout,
 		httpClient:        defaultHTTPClient(),
 		prometheusSDFile:  *prometheusSDFile,
 	}
 
-	slog.Info(appName+" starting", "poll_interval", *pollInterval, "batch_size", *batchSize)
+	slog.Info(appName+" starting", "poll_interval", *pollInterval, "batch_size", *batchSize, "operation_timeout", *operationTimeout)
 
 	for {
 		select {
@@ -108,9 +128,18 @@ func run() error {
 	}
 }
 
-// pollOnce claims and processes one batch of pending operations, returning
-// how many it found (0 tells run() it's fine to sleep before polling again).
+// pollOnce requeues operations orphaned by a dead orchestrator process,
+// then claims and processes one batch of pending operations, returning
+// how many it claimed (0 tells run() it's fine to sleep before polling
+// again). If ctx is cancelled partway through the batch, the operations
+// not started yet go back to the queue instead of being failed.
 func (r *reconciler) pollOnce(ctx context.Context, limit int) int {
+	if n, err := r.store.RequeueStaleOperations(ctx, r.staleOperationAge()); err != nil {
+		slog.Error("requeueing stale operations", "error", err)
+	} else if n > 0 {
+		slog.Warn("requeued operations left running by a previous orchestrator process", "count", n)
+	}
+
 	ops, err := r.store.ClaimPendingOperations(ctx, limit)
 	if err != nil {
 		slog.Error("claiming pending operations", "error", err)
@@ -118,11 +147,46 @@ func (r *reconciler) pollOnce(ctx context.Context, limit int) int {
 		return 0
 	}
 
-	for _, op := range ops {
+	for i, op := range ops {
+		if ctx.Err() != nil {
+			r.releaseOperations(ctx, ops[i:])
+
+			break
+		}
+
 		r.processOperation(ctx, op)
 	}
 
 	return len(ops)
+}
+
+// staleOperationAge is how long an operation may stay running before
+// pollOnce assumes its orchestrator process died and requeues it. Twice
+// operationTimeout, so a live process always gets to finish or abort an
+// operation first.
+func (r *reconciler) staleOperationAge() time.Duration {
+	return 2 * r.operationTimeout
+}
+
+// releaseOperations hands ops back to the queue. ctx may already be
+// cancelled (this runs during shutdown), so the update gets its own short
+// deadline instead of inheriting ctx's cancellation.
+func (r *reconciler) releaseOperations(ctx context.Context, ops []store.NodeOperation) {
+	ids := make([]int64, len(ops))
+	for i, op := range ops {
+		ids[i] = op.ID
+	}
+
+	releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
+	defer cancel()
+
+	if err := r.store.ReleaseOperations(releaseCtx, ids); err != nil {
+		slog.Error("releasing interrupted operations back to the queue", "op_ids", ids, "error", err)
+
+		return
+	}
+
+	slog.Info("released interrupted operations back to the queue", "op_ids", ids)
 }
 
 // processOperation runs one claimed operation to completion and records
@@ -140,15 +204,15 @@ func (r *reconciler) processOperation(ctx context.Context, op store.NodeOperatio
 
 	slog.Info("processing operation", attrs...)
 
-	var runErr error
+	runErr := r.runOperation(ctx, op)
 
-	switch op.OpType {
-	case store.OpReconcile:
-		runErr = r.reconcileNode(ctx, op)
-	case store.OpDelete:
-		runErr = r.deleteNode(ctx, op)
-	default:
-		runErr = fmt.Errorf("unknown op_type %q", op.OpType)
+	if runErr != nil && ctx.Err() != nil {
+		// Shutdown interrupted it: it didn't fail, so let the next
+		// process retry it instead of recording a failure.
+		slog.Warn("operation interrupted by shutdown", "op_id", op.ID, "op_type", op.OpType, "error", runErr)
+		r.releaseOperations(ctx, []store.NodeOperation{op})
+
+		return
 	}
 
 	var errMsg *string
@@ -161,7 +225,12 @@ func (r *reconciler) processOperation(ctx context.Context, op store.NodeOperatio
 		slog.Info("operation succeeded", "op_id", op.ID, "op_type", op.OpType)
 	}
 
-	if err := r.store.FinishOperation(ctx, op.ID, runErr == nil, errMsg); err != nil {
+	// Detached from ctx: an operation that succeeded just as a shutdown
+	// signal arrived must still be recorded as succeeded.
+	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
+	defer cancel()
+
+	if err := r.store.FinishOperation(finishCtx, op.ID, runErr == nil, errMsg); err != nil {
 		slog.Error("recording operation outcome", "op_id", op.ID, "error", err)
 	}
 
@@ -171,4 +240,21 @@ func (r *reconciler) processOperation(ctx context.Context, op store.NodeOperatio
 	// after every operation rather than trying to track which ones
 	// actually changed placement.
 	r.writePrometheusSDFile(ctx)
+}
+
+// runOperation dispatches op to its op_type handler under
+// operationTimeout, so a hung docker daemon fails one operation instead
+// of stalling the whole queue.
+func (r *reconciler) runOperation(ctx context.Context, op store.NodeOperation) error {
+	opCtx, cancel := context.WithTimeout(ctx, r.operationTimeout)
+	defer cancel()
+
+	switch op.OpType {
+	case store.OpReconcile:
+		return r.reconcileNode(opCtx, op)
+	case store.OpDelete:
+		return r.deleteNode(opCtx, op)
+	default:
+		return fmt.Errorf("unknown op_type %q", op.OpType)
+	}
 }

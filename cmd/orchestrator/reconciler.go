@@ -38,7 +38,12 @@ type reconciler struct {
 	// different network paths.
 	ambotConfigAPIURL string
 	ambotPullPolicy   string
-	httpClient        *http.Client
+	// vpnImage is the image tag every node's vpn (gluetun) service runs.
+	vpnImage string
+	// operationTimeout bounds one operation's run, see runOperation and
+	// staleOperationAge.
+	operationTimeout time.Duration
+	httpClient       *http.Client
 	// prometheusSDFile is the path to regenerate Prometheus' file_sd
 	// targets file at after every processed operation - see
 	// prometheus_sd.go. Empty disables this entirely (a no-op, not an

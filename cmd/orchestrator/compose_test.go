@@ -15,7 +15,7 @@ func renderCompose(t *testing.T, bundle *api.ProvisionResponse) composeFile {
 	t.Helper()
 
 	dir := t.TempDir()
-	r := &reconciler{ambotImage: "example/ambot:latest", ambotPullPolicy: "always", ambotConfigAPIURL: "http://host.docker.internal:8081"}
+	r := &reconciler{ambotImage: "example/ambot:latest", vpnImage: "example/gluetun:v3", ambotPullPolicy: "always", ambotConfigAPIURL: "http://host.docker.internal:8081"}
 
 	if err := r.writeComposeFiles(dir, bundle); err != nil {
 		t.Fatalf("writeComposeFiles: %v", err)
@@ -68,6 +68,10 @@ func TestComposeVPNNodeIsValid(t *testing.T) {
 
 	if len(ambot.Ports) != 0 {
 		t.Fatalf("ambot must not publish ports when it shares the vpn network, got %v", ambot.Ports)
+	}
+
+	if vpn.Image != "example/gluetun:v3" {
+		t.Fatalf("vpn image = %q, want the configured example/gluetun:v3", vpn.Image)
 	}
 
 	if vpn.ContainerName != "vpn-node-1" {
