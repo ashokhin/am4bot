@@ -20,7 +20,7 @@
 # does, and Debian's base packages carry noticeably fewer open CVEs than
 # Alpine's musl/busybox stack at any given time.
 
-FROM node:24-slim AS web-build
+FROM node:26-slim AS web-build
 
 WORKDIR /src/web
 
