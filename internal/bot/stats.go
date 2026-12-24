@@ -37,9 +37,13 @@ func (b *Bot) companyStats(ctx context.Context) error {
 	slog.Info("check company stats")
 	slog.Debug("open pop-up window", "window", "overview")
 
+	if err := utils.OpenPopup(ctx, model.BUTTON_FI_OVERVIEW, model.TEXT_OVERVIEW_AIRLINE_REPUTATION); err != nil {
+		return fmt.Errorf("companyStats: open overview window: %w", err)
+	}
+
+	defer utils.ClosePopup(ctx)
+
 	if err := utils.Do(ctx,
-		chromedp.Click(chromedp.CSS(model.BUTTON_FI_OVERVIEW)),
-		chromedp.WaitReady(chromedp.CSS(model.TEXT_OVERVIEW_AIRLINE_REPUTATION)),
 		utils.GetFloatFromElement(model.TEXT_OVERVIEW_AIRLINE_REPUTATION, &airlineReputation),
 		utils.GetFloatFromElement(model.TEXT_OVERVIEW_CARGO_REPUTATION, &cargoReputation),
 		utils.GetFloatFromElement(model.TEXT_OVERVIEW_FLEET_SIZE, &fleetSize),
@@ -56,7 +60,6 @@ func (b *Bot) companyStats(ctx context.Context) error {
 		utils.GetFloatFromElement(model.TEXT_OVERVIEW_PASSENGERS_FIRST_TRANSPORTED, &passengersFirstTransported),
 		utils.GetFloatFromElement(model.TEXT_OVERVIEW_CARGO_TRANSPORTED_LARGE, &cargoTransportedLarge),
 		utils.GetFloatFromElement(model.TEXT_OVERVIEW_CARGO_TRANSPORTED_HEAVY, &cargoTransportedHeavy),
-		chromedp.Click(chromedp.CSS(model.BUTTON_COMMON_CLOSE_POPUP)),
 	); err != nil {
 		slog.Debug("error in Bot.companyStats", "error", err)
 
@@ -116,15 +119,12 @@ func (b *Bot) allianceStats(ctx context.Context) error {
 	// collect and set Prometheus metrics for personal alliance overview stats (total contributed, contributed per day, flights, season money)
 	slog.Debug("open pop-up window", "window", "alliance_overview")
 
-	if err := utils.Do(ctx,
-		chromedp.Click(chromedp.CSS(model.BUTTON_ALLIANCE_INFO)),
-	); err != nil {
-		slog.Debug("error in Bot.allianceStats", "error", err)
-
-		return err
+	// a player without an alliance gets a pop-up with something else in it
+	if err := utils.OpenPopup(ctx, model.BUTTON_ALLIANCE_INFO, ""); err != nil {
+		return fmt.Errorf("allianceStats: open alliance window: %w", err)
 	}
 
-	defer utils.DoClickElement(ctx, model.BUTTON_COMMON_CLOSE_POPUP)
+	defer utils.ClosePopup(ctx)
 
 	if !utils.IsElementVisible(ctx, model.TEXT_ALLIANCE_CONTRIBUTED_TOTAL) {
 		slog.Warn("no alliance stats available")

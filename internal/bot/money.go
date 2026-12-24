@@ -16,11 +16,11 @@ func (b *Bot) money(ctx context.Context) error {
 	slog.Info("check account money")
 	slog.Debug("get accounts list")
 
-	if err := utils.Do(ctx, utils.ClickElement(model.BUTTON_MAIN_ACCOUNT)); err != nil {
+	if err := utils.OpenPopup(ctx, model.BUTTON_MAIN_ACCOUNT, model.LIST_ACCOUNT_ACCOUNTS); err != nil {
 		return fmt.Errorf("money: open accounts: %w", err)
 	}
 
-	defer utils.DoClickElement(ctx, model.BUTTON_COMMON_CLOSE_POPUP)
+	defer utils.ClosePopup(ctx)
 
 	accElemList, err := utils.Run(ctx, chromedp.Nodes(chromedp.CSSAll(model.LIST_ACCOUNT_ACCOUNTS)))
 	if err != nil {

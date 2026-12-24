@@ -32,13 +32,11 @@ func (b *Bot) hubs(ctx context.Context) error {
 	slog.Debug("open pop-up window", "window", "hubs")
 
 	// open hubs window
-	if err = utils.Do(ctx,
-		utils.ClickElement(model.BUTTON_MAIN_HUBS),
-	); err != nil {
+	if err = utils.OpenPopup(ctx, model.BUTTON_MAIN_HUBS, model.LIST_HUBS_HUBS); err != nil {
 		return fmt.Errorf("hubs: open hubs: %w", err)
 	}
 
-	defer utils.DoClickElement(ctx, model.BUTTON_COMMON_CLOSE_POPUP)
+	defer utils.ClosePopup(ctx)
 
 	slog.Debug("get list of hubs webElements")
 

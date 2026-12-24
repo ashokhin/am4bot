@@ -6,7 +6,8 @@
   A stand-in for the game's "Hubs" pop-up, built from the selectors in
   internal/model/css.go. Like the game, popup('hubs.php') renders the hub list
   anew every time, so returning from the lounges tab replaces every hub row.
-  Everything it is asked to pay for is recorded in window.orders.
+  "?lost-click" ignores the first click, "?slow" takes its time to fill the
+  first pop-up. Everything it is asked to pay for is recorded in window.orders.
 -->
 <div id="flightInfo"><span id="loungeAlertIcon">!</span></div>
 <button onclick="popup('hubs.php','Hubs');">Hubs</button>
@@ -26,8 +27,14 @@
   const content = document.getElementById('popContent');
 
   function closePop() { document.getElementById('popup').style.display = 'none'; window.popupClosed = true; }
+  window.clicks = 0;
   function popup() {
+    window.clicks++;
+    if (clicks === 1 && location.search === '?lost-click') return;
     document.getElementById('popup').style.display = 'block';
+    if (clicks === 1 && location.search === '?slow') setTimeout(fill, 13000); else fill();
+  }
+  function fill() {
     const stats = (a, b) => `<div><div><div><i></i><i></i><span>${a}</span></div><div><i></i><i></i><span>${b}</span></div></div></div>`;
     content.innerHTML = `<button id="loungeBtn" onclick="lounges()">Lounges</button><div id="hubDetail" style="display:none"></div>
       <div id="hubList">${hubs.map((h, i) => `<div class="row mt-1 opa rounded" onclick="manage(${i})">

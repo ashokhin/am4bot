@@ -18,11 +18,11 @@ func (b *Bot) maintenance(ctx context.Context) error {
 
 	slog.Debug("open pop-up window", "window", "maintenance")
 	// open the "Maintenance" pop-up
-	if err := utils.DoClickElement(ctx, model.BUTTON_MAIN_MAINTENANCE); err != nil {
+	if err := utils.OpenPopup(ctx, model.BUTTON_MAIN_MAINTENANCE, model.BUTTON_COMMON_TAB2); err != nil {
 		return fmt.Errorf("maintenance: open maintenance window: %w", err)
 	}
 
-	defer utils.DoClickElement(ctx, model.BUTTON_COMMON_CLOSE_POPUP)
+	defer utils.ClosePopup(ctx)
 
 	// perform the 'A-Check' operation on all eligible aircraft
 	if err := b.aCheckAllAircraft(ctx); err != nil {

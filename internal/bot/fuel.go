@@ -28,11 +28,11 @@ func (b *Bot) fuel(ctx context.Context) error {
 	}
 
 	// open fuel window
-	if err := utils.DoClickElement(ctx, model.BUTTON_MAIN_FUEL); err != nil {
+	if err := utils.OpenPopup(ctx, model.BUTTON_MAIN_FUEL, model.BUTTON_COMMON_TAB1); err != nil {
 		return fmt.Errorf("fuel: open fuel window: %w", err)
 	}
 
-	defer utils.DoClickElement(ctx, model.BUTTON_COMMON_CLOSE_POPUP)
+	defer utils.ClosePopup(ctx)
 
 	// iterate over fuel types
 	for _, fuelEntry := range fuelList {

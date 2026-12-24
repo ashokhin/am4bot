@@ -41,11 +41,11 @@ func (b *Bot) marketingCompanies(ctx context.Context) error {
 	}
 
 	// open finance pop-up
-	if err := utils.DoClickElement(ctx, model.BUTTON_MAIN_FINANCE); err != nil {
+	if err := utils.OpenPopup(ctx, model.BUTTON_MAIN_FINANCE, model.BUTTON_COMMON_TAB2); err != nil {
 		return fmt.Errorf("marketingCompanies: open finance window: %w", err)
 	}
 
-	defer utils.DoClickElement(ctx, model.BUTTON_COMMON_CLOSE_POPUP)
+	defer utils.ClosePopup(ctx)
 	// open the "+ New campaign" section
 	if err := utils.Do(ctx,
 		utils.ClickElement(model.BUTTON_COMMON_TAB2),

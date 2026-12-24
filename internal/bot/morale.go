@@ -18,9 +18,13 @@ func (b *Bot) staffMorale(ctx context.Context) error {
 	slog.Info("check staff morale")
 	slog.Debug("open pop-up window", "window", "company")
 
+	if err := utils.OpenPopup(ctx, model.BUTTON_MAIN_COMPANY, model.TEXT_COMPANY_RANK); err != nil {
+		return fmt.Errorf("staffMorale: open company window: %w", err)
+	}
+
+	defer utils.ClosePopup(ctx)
+
 	if err := utils.Do(ctx,
-		chromedp.Click(chromedp.CSS(model.BUTTON_MAIN_COMPANY)),
-		chromedp.WaitReady(chromedp.CSS(model.TEXT_COMPANY_RANK)),
 		utils.GetFloatFromElement(model.TEXT_COMPANY_RANK, &rank),
 		chromedp.Click(chromedp.CSS(model.BUTTON_COMMON_TAB2)),
 		utils.GetFloatFromElement(model.TEXT_COMPANY_STAFF_TRAINING_POINTS, &trainingPoints),
@@ -29,8 +33,6 @@ func (b *Bot) staffMorale(ctx context.Context) error {
 
 		return err
 	}
-
-	defer utils.DoClickElement(ctx, model.BUTTON_COMMON_CLOSE_POPUP)
 
 	slog.Debug("rank", "value", rank)
 

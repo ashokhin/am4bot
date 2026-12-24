@@ -31,13 +31,11 @@ func (b *Bot) claimRewards(ctx context.Context) error {
 	slog.Debug("open pop-up window", "window", "bonus")
 
 	// open "Bonus" pop-up
-	if err := utils.Do(ctx,
-		utils.ClickElement(model.BUTTON_MAIN_BONUS),
-	); err != nil {
+	if err := utils.OpenPopup(ctx, model.BUTTON_MAIN_BONUS, model.BUTTON_BONUS_DUTY_FREE_TAB); err != nil {
 		return fmt.Errorf("claimRewards: open bonus window: %w", err)
 	}
 
-	defer utils.DoClickElement(ctx, model.BUTTON_COMMON_CLOSE_POPUP)
+	defer utils.ClosePopup(ctx)
 
 	slog.Debug("navigate to Duty Free tab and claim rewards")
 

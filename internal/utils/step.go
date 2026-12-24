@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+
+	"github.com/ashokhin/am4bot/internal/model"
 )
 
 // stepTimeout bounds one browser step. chromedp waits for a missing or
@@ -40,9 +42,10 @@ func Run[T any](ctx context.Context, action chromedp.Action[T]) (T, error) {
 // failureHookKey is the context key of the func set by OnFailure.
 type failureHookKey struct{}
 
-// OnFailure returns a context with which Do, Run and OpenView call hook with
-// the error they are about to return. At that moment the page still looks the
-// way it did when the step failed; the caller may close the pop-up next.
+// OnFailure returns a context with which Do, Run, OpenView and OpenPopup call
+// hook with the error they are about to return. At that moment the page still
+// looks the way it did when the step failed; the caller may close the pop-up
+// next.
 func OnFailure(ctx context.Context, hook func(err error)) context.Context {
 	return context.WithValue(ctx, failureHookKey{}, hook)
 }
@@ -97,6 +100,51 @@ func OpenView(ctx context.Context, arrived chromedp.Action[chromedp.Void], click
 	reportFailure(ctx, err)
 
 	return err
+}
+
+// OpenPopup clicks button, which opens a pop-up of the game, and waits until the
+// pop-up is there with content, a selector, in it. An empty content stands for
+// any. The click is repeated if it had no effect, but not while the pop-up is
+// open and only slow to load: it covers the button then.
+func OpenPopup(ctx context.Context, button, content string) error {
+	first := true
+
+	err := retry(ctx, openViewAttempts, func() error {
+		var steps []chromedp.Action[chromedp.Void]
+
+		if first || !IsElementVisible(ctx, model.BUTTON_COMMON_CLOSE_POPUP) {
+			steps = append(steps, within(openViewTimeout, ClickElement(button)))
+		}
+
+		first = false
+
+		// What an earlier pop-up contained stays in the page after it is
+		// closed, so content alone doesn't show that this one is open.
+		steps = append(steps, within(openViewTimeout, chromedp.WaitVisible(chromedp.CSS(model.BUTTON_COMMON_CLOSE_POPUP))))
+
+		if content != "" {
+			steps = append(steps, within(openViewTimeout, chromedp.WaitReady(chromedp.CSS(content))))
+		}
+
+		return chromedp.Do(ctx, steps...)
+	})
+	reportFailure(ctx, err)
+
+	return err
+}
+
+// ClosePopup closes the pop-up of the game that is open, if any. Clicking the
+// close button without looking would wait for it until the step's time is up.
+func ClosePopup(ctx context.Context) {
+	if !IsElementVisible(ctx, model.BUTTON_COMMON_CLOSE_POPUP) {
+		slog.Debug("no pop-up to close")
+
+		return
+	}
+
+	// DoClickElement logs the error, and there is nothing else to do about it:
+	// what the pop-up was opened for is done.
+	_ = DoClickElement(ctx, model.BUTTON_COMMON_CLOSE_POPUP)
 }
 
 // retry calls f up to attempts times until it succeeds or ctx ends, and
