@@ -234,6 +234,10 @@ try {
   }
   await weekdays.first().click()
   await assertVisible('#timezone', 'per-node timezone field present, defaulting to UTC')
+  await page.fill('#jitter', '1000000')
+  await assertVisible('[data-testid=schedule-overlap-warning]', 'a floating start longer than the gap between runs is warned about')
+  await page.fill('#jitter', '0')
+  await page.waitForSelector('[data-testid=schedule-overlap-warning]', { state: 'detached' })
   await page.click('button[type=submit]')
   await page.waitForURL('**/nodes')
   await page.waitForSelector('td:has-text("test-node")')

@@ -1,5 +1,5 @@
 import { api } from './client'
-import type { CreateNodeRequest, Node, RunsPage, UpdateNodeRequest } from './types'
+import type { CreateNodeRequest, Node, RunsPage, ScheduleCheck, UpdateNodeRequest } from './types'
 
 export const nodesApi = {
   list: () => api.get<Node[]>('/api/nodes'),
@@ -10,5 +10,8 @@ export const nodesApi = {
   listRuns: (id: number, before = 0) => api.get<RunsPage>(`/api/nodes/${id}/runs${before ? `?before=${before}` : ''}`),
   // Queues a run outside the schedule; its result appears in the history.
   runNow: (id: number) => api.post<void>(`/api/nodes/${id}/runs`),
+  // How close together the triggers of these cron schedules come.
+  checkSchedule: (schedules: string[], timezone: string) =>
+    api.get<ScheduleCheck>(`/api/schedule-check?${new URLSearchParams([['timezone', timezone], ...schedules.map((s) => ['schedule', s])])}`),
   remove: (id: number) => api.delete<void>(`/api/nodes/${id}`),
 }

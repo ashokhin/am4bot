@@ -1,5 +1,11 @@
 {
   "common": {
+    "duration": {
+      "days": "{{value}} d",
+      "hours": "{{value}} h",
+      "minutes": "{{value}} min",
+      "seconds": "{{value}} s"
+    },
     "loading": "Loading…",
     "save": "Save",
     "cancel": "Cancel",
@@ -168,6 +174,10 @@
       "gamePasswordEditPlaceholder": "Leave blank to keep the current password",
       "jitterSeconds": "Floating start (seconds)",
       "jitterHint": "Random delay added after each trigger, before the run actually starts — makes login timing less mechanically regular. 0 disables it.",
+      "shortestGap": "Shortest gap between two scheduled runs: {{gap}}.",
+      "overlapWarning": "A run may not be over by the next one: the floating start and the timeout together can take {{longest}}, and the shortest gap is {{gap}}. A run that is due while another is still going on is skipped.",
+      "overlapMaxJitter": "To avoid that, keep the floating start at {{max}} seconds or less.",
+      "overlapTimeout": "To avoid that, leave more time between the runs or lower the timeout.",
       "timeoutSeconds": "Run timeout (seconds)",
       "timezoneHint": "Interprets every schedule entry above — one timezone for the whole node.",
       "notReadyHint": "This node needs a game login, password, and schedule before it can be enabled.",

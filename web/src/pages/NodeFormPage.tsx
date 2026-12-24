@@ -9,6 +9,7 @@ import { AdvancedSettingsSection } from '../components/AdvancedSettingsSection'
 import { BackButton } from '../components/BackButton'
 import { CronScheduleEditor } from '../components/CronScheduleEditor'
 import { RunHistory } from '../components/RunHistory'
+import { ScheduleGapHint } from '../components/ScheduleGapHint'
 import { ServiceListEditor } from '../components/ServiceListEditor'
 import { Button } from '../components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
@@ -291,6 +292,12 @@ export function NodeFormPage() {
                 onChange={(e) => setJitterSeconds(Number(e.target.value))}
               />
               <p className="text-xs text-muted-foreground">{t('nodes.form.jitterHint')}</p>
+              <ScheduleGapHint
+                schedules={schedules}
+                timezone={timezone}
+                jitterSeconds={jitterSeconds}
+                timeoutSeconds={timeoutSeconds}
+              />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="timeout">{t('nodes.form.timeoutSeconds')}</Label>

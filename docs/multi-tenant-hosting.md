@@ -289,6 +289,11 @@ name, game login/password, an ordered service list, one or more cron
 schedules + a jitter, a timeout, and a timezone (interprets every one of
 that node's cron schedules - one zone per node, not per schedule entry).
 
+The form shows the shortest gap between two triggers of the schedule (`GET
+/api/schedule-check`) and warns when the jitter and the timeout together are
+longer than that: a run that is due while another is still going on is skipped.
+It is only a warning, such a node can be saved.
+
 A node **cannot be enabled** until it has real game credentials, at least
 one cron schedule, and a timezone (`store.ErrNodeNotReady`) - this is why
 every new user's two nodes start disabled: configure first, then flip it on.

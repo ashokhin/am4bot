@@ -135,6 +135,11 @@ export interface RunsPage {
   next_before: number
 }
 
+export interface ScheduleCheck {
+  // Null when the schedules trigger less than twice in the coming two months.
+  shortest_gap_seconds: number | null
+}
+
 export interface TelegramStatus {
   // False when this deployment has no Telegram bot.
   available: boolean
