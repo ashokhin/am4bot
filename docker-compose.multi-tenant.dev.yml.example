@@ -16,10 +16,10 @@
 #      .env.dev.example are the committed templates; docker-compose.dev.yml
 #      and .env.dev are your own local working copies.
 #   2. docker compose -f docker-compose.dev.yml --env-file .env.dev up --build
-#   3. open http://localhost:18080, log in at admin/admin - apiserver
-#      auto-creates this bootstrap account the first time it starts
-#      against an empty database (there's no signup flow, ever) and
-#      forces you to change that password immediately.
+#   3. open http://localhost:18080, log in as "admin" with the one-time
+#      password apiserver logs the first time it starts against an empty
+#      database (grep the log for "bootstrap"; there's no signup flow,
+#      ever). It forces you to change that password immediately.
 #   4. Set the bundled Prometheus's URL in the admin UI
 #      (/admin/prometheus): http://prometheus:9090.
 #   5. (only if you'll actually enable a node and want to see a real ambot
@@ -44,8 +44,8 @@
 # why it's bind-mounted at the identical path on both sides below rather
 # than some convenient short one.
 #
-# the first admin: apiserver creates one itself (login/password
-# admin/admin, forced to change it on first login) the first time it
+# the first admin: apiserver creates one itself (login "admin", a random
+# password in its log, to be changed on first login) the first time it
 # starts against a database with no users at all yet - see
 # cmd/apiserver/main.go's ensureBootstrapAdmin. Nothing to seed by hand.
 

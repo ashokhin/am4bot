@@ -56,17 +56,16 @@
 #      internal/secrets.GenerateKey / internal/auth.GenerateSigningKey
 #      for the sizes those helpers actually produce), a real
 #      ORCHESTRATOR_TOKEN, POSTGRES_PASSWORD, and COMPOSE_NODES_DIR (an
-#      absolute path with real disk space - every provisioned node's
-#      compose files, and each node's own container filesystem, live
-#      under it).
+#      absolute path - every provisioned node's compose file lives under
+#      it).
 #   3. docker compose -f docker-compose.yml --env-file .env.multi-tenant up -d --build
 #   4. Put a reverse proxy in front of apiserver's PUBLIC listener (port
 #      8080 here) that terminates TLS - see
 #      docs/multi-tenant-hosting.md's "Deploying for real" section.
-#   5. Log in at admin/admin (apiserver auto-creates this bootstrap
-#      account the first time it starts against an empty database --
-#      there is no signup flow, ever) and change that password
-#      immediately - you're forced to before doing anything else.
+#   5. Log in as "admin" with the one-time password apiserver logs the
+#      first time it starts against an empty database (docker compose
+#      logs apiserver | grep bootstrap) - there is no signup flow, ever.
+#      You're forced to change it before doing anything else.
 #   6. Set the bundled Prometheus's URL in the admin UI
 #      (/admin/prometheus): http://prometheus:9090. See this file's
 #      `prometheus` service and docs/multi-tenant-hosting.md's Metrics

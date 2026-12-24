@@ -205,9 +205,10 @@ mechanisms (see `internal/api/login_guard.go`), each catching a different
 attack shape and never triggering the other two on its own:
 
 - **Password guessing** (many wrong passwords against ONE login): counts
-  consecutive failures against that login, regardless of source IP, and
-  bans the LOGIN after 5. This is also exactly what happens when a real
-  person just mistypes their own password repeatedly.
+  consecutive failures against that login from one IP, and bans that login
+  FROM THAT IP after 5. It stays usable from every other address, so knowing
+  somebody's login isn't enough to lock them out. This is also exactly what
+  happens when a real person just mistypes their own password repeatedly.
 - **Login guessing** (one IP trying many DIFFERENT logins): counts the
   number of DISTINCT logins that have failed from one IP, and bans the IP
   once that count reaches 5. Repeatedly failing the SAME login from one IP
@@ -231,8 +232,9 @@ All three produce `429 Too Many Requests` with `Retry-After`.
 
 Every attempt (success or failure) is logged and recorded in Postgres
 (`login_attempts`), and every ban created/lifted is recorded in
-`login_ban_events` - both are permanent audit trails, unlike `login_bans`
-itself, which only holds currently-active bans.
+`login_ban_events`. Unlike `login_bans`, which only holds currently-active
+bans, both keep their rows for `--retention.login-history-days` (90 days by
+default, `0` keeps them forever).
 
 An admin sees a locked account's ban (reason, banned/unban time) and the
 last 10 login attempts (success and failure, with IP + User-Agent) right
@@ -242,15 +244,10 @@ case a mixed incident (e.g. a shared office IP) happened to trip both
 independently. A user sees their own last 10 login attempts the same way
 on their Settings page (`GET /api/me/login-activity`).
 
-Client IP is read from the raw TCP connection only (`r.RemoteAddr`), never
-an `X-Forwarded-For` header - that header is trivially spoofable unless a
-reverse proxy is configured to strip/overwrite it, which apiserver has no
-way to verify. Deployed behind a reverse proxy, every request therefore
-carries the proxy's own address, so IP-based banning effectively becomes
-"ban everyone behind this proxy after 5 failures from anywhere" - accepted
-as a known limitation at this project's single-reverse-proxy,
-handful-of-users scale; revisit (trusted-proxy allowlist + XFF) before
-relying on this at a larger one.
+The client's address is the direct peer's (`r.RemoteAddr`) unless that peer is
+listed in `--web.trusted-proxies`; only then is `X-Forwarded-For` believed, as
+described at the top of this section. Without the setting, an IP ban behind a
+reverse proxy bans everyone behind that proxy.
 
 ## Audit logging
 
@@ -763,9 +760,10 @@ build/host it yourself.
    bearer-token-authenticated, not session-authenticated, and are on a
    deliberately separate port precisely so a reverse-proxy misconfiguration
    can't accidentally expose them.
-2. Give `COMPOSE_NODES_DIR` real, monitored disk space - every node's
-   compose files and its container's own filesystem (Chrome profile, etc.)
-   live under it.
+2. Point `COMPOSE_NODES_DIR` at a directory that is only yours: every node's
+   compose file lives there and holds that node's token. The nodes' Chrome
+   profiles are Docker volumes, so watch the disk space of Docker's own data
+   directory instead.
 3. Log in as `admin` with the one-time password `apiserver` logs on its
    first start against an empty database (`docker compose logs apiserver |
    grep bootstrap`). It forces a password change before anything else.

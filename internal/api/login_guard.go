@@ -88,8 +88,8 @@ const (
 // quietly forgive an in-progress attack, and an admin can see/lift a
 // login-type ban from the user detail page (see handleUnlockUser). Every
 // ban creation and manual unlock is additionally appended to
-// login_ban_events, a permanent audit trail store.LoginBan itself doesn't
-// keep (it only holds currently-active bans).
+// login_ban_events, a history store.LoginBan itself doesn't keep (it only
+// holds currently-active bans).
 //
 // The in-memory counters (loginFailures, ipFailedLogins) are NOT
 // persisted - only a ban itself is. A restart mid-attack resets an
