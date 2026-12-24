@@ -586,47 +586,81 @@ func (s *Server) handleListAllNodes(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+// updateAllNodesResponse is POST /api/admin/nodes/update-all's response.
 type updateAllNodesResponse struct {
-	Queued int `json:"queued"`
-	Failed int `json:"failed"`
+	// Total is how many nodes will be updated.
+	Total int `json:"total"`
 }
 
-// handleUpdateAllNodes queues a reconcile for every enabled node, so the
-// orchestrator re-runs `docker compose up -d` on each. That re-pulls the
-// node's image (its compose file's pull_policy, see the orchestrator's
-// --ambot-pull-policy) and recreates the container only if the image
-// actually changed - this is how already-running nodes pick up a newly
-// published ambot image, which nothing else triggers on its own: a
-// reconcile is otherwise only ever enqueued by a change to the node
-// itself. Safe to run when nothing changed (nodes whose image is
-// unchanged are left running as-is). Unlike enqueueReconcile, failures are
-// counted and reported back instead of only logged, because the admin
-// asked for exactly this and needs to know if some nodes were skipped.
+// handleUpdateAllNodes starts updating every enabled node to the newest
+// ambot image: the orchestrator re-runs `docker compose up -d` on one node
+// after another, which re-pulls the image (see its --ambot-pull-policy) and
+// recreates the container only if the image actually changed. It goes on to
+// the next node only once the previous one is healthy, so a broken image
+// stops at the first. This is how already-running nodes pick up a newly
+// published image, which nothing else triggers on its own.
 func (s *Server) handleUpdateAllNodes(w http.ResponseWriter, r *http.Request) {
-	ids, err := s.store.ListEnabledNodeIDs(r.Context())
+	total, err := s.store.StartUpdate(r.Context())
 	if err != nil {
-		slog.Error("listing enabled nodes to update", "error", err)
+		if errors.Is(err, store.ErrUpdateRunning) {
+			writeError(w, http.StatusConflict, "an update is already running")
+
+			return
+		}
+
+		slog.Error("starting an update of all nodes", "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to update nodes")
 
 		return
 	}
 
-	resp := updateAllNodesResponse{}
+	s.audit(r, "update_all_nodes", strconv.Itoa(total))
+	writeJSON(w, http.StatusAccepted, updateAllNodesResponse{Total: total})
+}
 
-	for _, id := range ids {
-		if _, err := s.store.EnqueueOperation(r.Context(), id, store.OpReconcile, nil); err != nil {
-			slog.Error("enqueueing reconcile operation", "node_id", id, "error", err)
+// updateStatusResponse is GET /api/admin/nodes/update-all's response.
+type updateStatusResponse struct {
+	// State is "none", "running", "failed" or "done".
+	State string `json:"state"`
+	// Position is the place among Total of the node being updated, or of
+	// the one the update stopped at.
+	Position  int        `json:"position"`
+	Total     int        `json:"total"`
+	NodeID    *int64     `json:"node_id"`
+	NodeName  *string    `json:"node_name"`
+	Error     *string    `json:"error"`
+	UpdatedAt *time.Time `json:"updated_at"`
+}
 
-			resp.Failed++
+// handleGetUpdateStatus tells how the latest update of all nodes is going.
+func (s *Server) handleGetUpdateStatus(w http.ResponseWriter, r *http.Request) {
+	u, err := s.store.LatestUpdate(r.Context())
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeJSON(w, http.StatusOK, updateStatusResponse{State: "none"})
 
-			continue
+			return
 		}
 
-		resp.Queued++
+		slog.Error("getting the latest update", "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to get the update status")
+
+		return
 	}
 
-	s.audit(r, "update_all_nodes", strconv.Itoa(resp.Queued))
-	writeJSON(w, http.StatusAccepted, resp)
+	resp := updateStatusResponse{
+		State: "running", Position: u.Position, Total: u.Total,
+		NodeID: u.NodeID, NodeName: u.NodeName, Error: u.Error, UpdatedAt: &u.UpdatedAt,
+	}
+
+	switch u.Status {
+	case store.StatusSucceeded:
+		resp.State = "done"
+	case store.StatusFailed:
+		resp.State = "failed"
+	}
+
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // handleAdminGetNode is the single-node counterpart of handleListAllNodes

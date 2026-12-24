@@ -190,7 +190,8 @@ func NewServer(st *store.Store, tokens *auth.TokenManager, enc *secrets.Encrypto
 	publicMux.HandleFunc("GET /api/admin/nodes/{id}", s.requireAdmin(s.handleAdminGetNode))
 	publicMux.HandleFunc("GET /api/admin/nodes/{id}/runs", s.requireAdmin(s.handleAdminListNodeRuns))
 	// Re-pull the ambot image and recreate every enabled node whose image
-	// changed - see handleUpdateAllNodes' doc comment.
+	// changed, one by one - see handleUpdateAllNodes' doc comment.
+	publicMux.HandleFunc("GET /api/admin/nodes/update-all", s.requireAdmin(s.handleGetUpdateStatus))
 	publicMux.HandleFunc("POST /api/admin/nodes/update-all", s.requireAdmin(s.handleUpdateAllNodes))
 	publicMux.HandleFunc("PUT /api/admin/nodes/{id}/log-level", s.requireAdmin(s.handleSetNodeLogLevel))
 

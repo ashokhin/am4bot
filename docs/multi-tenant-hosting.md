@@ -398,11 +398,16 @@ edit, enable or disable of that node), because its compose file uses
 `pull_policy: always` by default (`--ambot-pull-policy`/`AMBOT_PULL_POLICY`).
 
 To roll a new image out to every node at once, an admin uses **Update all
-nodes** on the *All nodes* page (`POST /api/admin/nodes/update-all`). It
-queues one reconcile per **enabled** node; `orchestrator` then runs
-`docker compose up -d` on each, which re-pulls the image and recreates the
-container only if the image actually changed, so pressing it when nothing
-is new leaves the nodes running untouched. Notes:
+nodes** on the *All nodes* page (`POST /api/admin/nodes/update-all`).
+`orchestrator` then takes the **enabled** nodes one at a time: it runs
+`docker compose up -d` on a node, which re-pulls the image and recreates the
+container only if the image actually changed, waits for the container to become
+healthy, and only then goes on to the next. If a node doesn't get there within
+`--healthy-timeout`, the update stops: that node is left as it is, the ones
+after it keep the old image, and the page shows which node it was and why.
+Fix the cause and start the update again. "Healthy" means the bot has started
+and serves its metrics; whether it can still play shows in the
+[run history](#run-history). Notes:
 
 - The Chrome profile, and with it the game session, lives in the node's own
   `chrome-profile` volume, so a recreated container doesn't sign in again.
@@ -411,12 +416,11 @@ is new leaves the nodes running untouched. Notes:
   interrupted; it starts again at its next scheduled trigger.
 - Disabled nodes are skipped (their containers are stopped). They pick up
   the new image the next time they are enabled.
-- `orchestrator` claims queued operations in batches (`--batch-size`), so
-  a large fleet is updated gradually rather than all at once.
+- Other changes to nodes are still carried out while an update is going on.
 - If `AMBOT_PULL_POLICY` is `never` or `missing`, nothing is re-pulled and
   this does not update anything.
 - The action is recorded in the audit log as `update_all_nodes`, with the
-  number of nodes queued.
+  number of nodes.
 
 ## VPN model
 
@@ -656,6 +660,7 @@ still point at bare `/healthz`/`/readyz`, not the prefixed path.
 | `--poll-interval` | | | `10s` | How long to wait between queue polls when there was nothing to do. |
 | `--batch-size` | | | `5` | Max operations claimed per poll. |
 | `--operation-timeout` | `OPERATION_TIMEOUT` | | `10m` | Upper bound on one queued job (a `docker compose` run, image pull included); a job that takes longer is aborted and recorded as failed. A job still marked running after twice this long (its orchestrator process crashed or was killed) goes back to the queue, up to 3 claims in total; after that it is marked failed so a job that keeps killing the orchestrator can't loop forever. A job interrupted by a normal shutdown goes back to the queue immediately. |
+| `--healthy-timeout` | `HEALTHY_TIMEOUT` | | `3m` | How long an update of all nodes waits for one node to become healthy before it stops there. Has to fit into `--operation-timeout` together with pulling the image. |
 | `--prometheus-sd-file` | `PROMETHEUS_SD_FILE` | | unset (disabled) | Path to regenerate a Prometheus `file_sd_config` targets file at after every processed job - see [Metrics](#metrics). |
 
 ### `ambot`, hosted mode

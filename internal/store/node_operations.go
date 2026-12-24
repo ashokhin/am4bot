@@ -29,6 +29,8 @@ const (
 	OpDelete    = "delete"
 	// OpRun starts a run of an enabled node outside its schedule.
 	OpRun = "run"
+	// OpUpdate is one node's turn in an update of all nodes, see StartUpdate.
+	OpUpdate = "update"
 )
 
 const (

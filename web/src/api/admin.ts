@@ -8,7 +8,7 @@ import type {
   ResetUserPasswordRequest,
   RunsPage,
   SetNodeLogLevelRequest,
-  UpdateAllNodesResponse,
+  UpdateStatus,
   User,
 } from './types'
 
@@ -23,9 +23,11 @@ export const adminApi = {
   unlockUser: (uuid: string) => api.post<void>(`/api/admin/users/${uuid}/unlock`),
   deleteUser: (uuid: string) => api.delete<void>(`/api/admin/users/${uuid}`),
   listAllNodes: () => api.get<AdminNodeView[]>('/api/admin/nodes'),
-  // Queues a reconcile for every enabled node so each re-pulls its image --
-  // see internal/api/admin_handlers.go's handleUpdateAllNodes.
-  updateAllNodes: () => api.post<UpdateAllNodesResponse>('/api/admin/nodes/update-all'),
+  // Re-pulls the image on every enabled node, one after another -- see
+  // internal/api/admin_handlers.go's handleUpdateAllNodes. 409 while the
+  // previous update is still running.
+  updateAllNodes: () => api.post<{ total: number }>('/api/admin/nodes/update-all'),
+  getUpdateStatus: () => api.get<UpdateStatus>('/api/admin/nodes/update-all'),
   getNode: (id: number) => api.get<AdminNodeView>(`/api/admin/nodes/${id}`),
   listNodeRuns: (id: number, before = 0) => api.get<RunsPage>(`/api/admin/nodes/${id}/runs${before ? `?before=${before}` : ''}`),
   setNodeLogLevel: (id: number, req: SetNodeLogLevelRequest) => api.put<void>(`/api/admin/nodes/${id}/log-level`, req),

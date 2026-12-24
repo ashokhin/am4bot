@@ -252,10 +252,16 @@ export interface UpdateNodeRequest {
 // Admin-only, read-only view - see internal/api/admin_handlers.go's
 // adminNodeResponse. An admin never creates/edits a node, only sees whose
 // it is - with the one exception of log_level, see SetNodeLogLevelRequest.
-// Mirrors internal/api/admin_handlers.go's updateAllNodesResponse.
-export interface UpdateAllNodesResponse {
-  queued: number
-  failed: number
+// Progress of the latest "update all nodes", which takes one node at a time.
+export interface UpdateStatus {
+  state: 'none' | 'running' | 'failed' | 'done'
+  // Which of total is being updated, or was the one the update stopped at.
+  position: number
+  total: number
+  node_id: number | null
+  node_name: string | null
+  error: string | null
+  updated_at: string | null
 }
 
 export interface AdminNodeView extends Node {

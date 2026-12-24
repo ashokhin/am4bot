@@ -12,6 +12,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -67,6 +68,8 @@ var (
 			Envar("VPN_IMAGE").Default(defaultVPNImage).String()
 	operationTimeout = kingpin.Flag("operation-timeout", "Upper bound on how long one queued operation (a docker compose run, image pull included) may take before it is aborted and recorded as failed. Operations left running for twice this long, e.g. by an orchestrator process that crashed, are put back in the queue.").
 				Envar("OPERATION_TIMEOUT").Default("10m").Duration()
+	healthyTimeout = kingpin.Flag("healthy-timeout", "How long an update of all nodes waits for a node to become healthy before it stops there and leaves the remaining nodes as they are. Has to fit into --operation-timeout together with pulling the image.").
+			Envar("HEALTHY_TIMEOUT").Default("3m").Duration()
 	prometheusSDFile = kingpin.Flag("prometheus-sd-file", "Path to regenerate a Prometheus file_sd_config targets file at after every processed operation, labelling each node's scrape target with its owning user_uuid (see apiserver's /api/metrics endpoint). Unset disables this.").
 				Envar("PROMETHEUS_SD_FILE").String()
 )
@@ -76,6 +79,10 @@ func main() {
 
 	if *operationTimeout <= 0 {
 		kingpin.Fatalf("--operation-timeout must be positive, got %s", *operationTimeout)
+	}
+
+	if *healthyTimeout <= 0 || *healthyTimeout >= *operationTimeout {
+		kingpin.Fatalf("--healthy-timeout must be positive and shorter than --operation-timeout, got %s", *healthyTimeout)
 	}
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
@@ -108,6 +115,7 @@ func run() error {
 		ambotPullPolicy:   *ambotPullPolicy,
 		vpnImage:          *vpnImage,
 		operationTimeout:  *operationTimeout,
+		healthyTimeout:    *healthyTimeout,
 		httpClient:        defaultHTTPClient(),
 		prometheusSDFile:  *prometheusSDFile,
 	}
@@ -245,7 +253,7 @@ func (r *reconciler) processOperation(ctx context.Context, op store.NodeOperatio
 	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
 	defer cancel()
 
-	if err := r.store.FinishOperation(finishCtx, op.ID, runErr == nil, errMsg); err != nil {
+	if err := r.recordOutcome(finishCtx, op, runErr == nil, errMsg); err != nil {
 		slog.Error("recording operation outcome", "op_id", op.ID, "error", err)
 	}
 
@@ -255,6 +263,21 @@ func (r *reconciler) processOperation(ctx context.Context, op store.NodeOperatio
 	// after every operation rather than trying to track which ones
 	// actually changed placement.
 	r.writePrometheusSDFile(ctx)
+}
+
+// recordOutcome stores op's result. A successful step of an update of all
+// nodes also queues the next one; a failed one ends the update there.
+func (r *reconciler) recordOutcome(ctx context.Context, op store.NodeOperation, succeeded bool, errMsg *string) error {
+	if op.OpType != store.OpUpdate || !succeeded {
+		return r.store.FinishOperation(ctx, op.ID, succeeded, errMsg)
+	}
+
+	var step store.UpdateOperationPayload
+	if err := json.Unmarshal(op.Payload, &step); err != nil {
+		return fmt.Errorf("parsing update step: %w", err)
+	}
+
+	return r.store.FinishUpdateStep(ctx, op.ID, step)
 }
 
 // runOperation dispatches op to its op_type handler under
@@ -278,6 +301,8 @@ func (r *reconciler) runOperation(ctx context.Context, op store.NodeOperation) (
 		return r.reconcileNode(opCtx, op)
 	case store.OpDelete:
 		return r.deleteNode(opCtx, op)
+	case store.OpUpdate:
+		return r.updateNode(opCtx, op)
 	case store.OpRun:
 		return r.startRun(opCtx, op)
 	default:

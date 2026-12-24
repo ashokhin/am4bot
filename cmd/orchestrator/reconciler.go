@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -45,7 +46,10 @@ type reconciler struct {
 	// operationTimeout bounds one operation's run, see runOperation and
 	// staleOperationAge.
 	operationTimeout time.Duration
-	httpClient       *http.Client
+	// healthyTimeout is how long updateNode waits for the containers to
+	// become healthy.
+	healthyTimeout time.Duration
+	httpClient     *http.Client
 	// prometheusSDFile is the path to regenerate Prometheus' file_sd
 	// targets file at after every processed operation - see
 	// prometheus_sd.go. Empty disables this entirely (a no-op, not an
@@ -93,6 +97,22 @@ func (r *reconciler) startRun(ctx context.Context, op store.NodeOperation) error
 // -d` (enabled) or `stop` (disabled, per Node.Enabled - see its doc
 // comment in migrations/0001_init.sql on why that's not a delete).
 func (r *reconciler) reconcileNode(ctx context.Context, op store.NodeOperation) error {
+	return r.applyNode(ctx, op)
+}
+
+// updateNode is reconcileNode for one step of an update of all nodes: it
+// succeeds only once the node's containers are healthy. A node deleted
+// while waiting for its turn is not a reason to stop the update.
+func (r *reconciler) updateNode(ctx context.Context, op store.NodeOperation) error {
+	if op.NodeID == nil {
+		return nil
+	}
+
+	return r.applyNode(ctx, op, "--wait", "--wait-timeout", strconv.Itoa(int(r.healthyTimeout.Seconds())))
+}
+
+// applyNode does reconcileNode's work, with upArgs added to "up -d".
+func (r *reconciler) applyNode(ctx context.Context, op store.NodeOperation, upArgs ...string) error {
 	if op.NodeID == nil {
 		return errors.New("reconcile operation has no node_id (node may have been deleted before this ran; a delete operation should have been enqueued separately)")
 	}
@@ -115,7 +135,7 @@ func (r *reconciler) reconcileNode(ctx context.Context, op store.NodeOperation) 
 	project := projectName(bundle.NodeID)
 
 	if bundle.Enabled {
-		return r.runComposeCommand(ctx, composePath, project, bundleSecrets(bundle), "up", "-d")
+		return r.runComposeCommand(ctx, composePath, project, bundleSecrets(bundle), append([]string{"up", "-d"}, upArgs...)...)
 	}
 
 	return r.runComposeCommand(ctx, composePath, project, bundleSecrets(bundle), "stop")
@@ -256,8 +276,12 @@ func (r *reconciler) runComposeCommand(ctx context.Context, composePath, project
 // maxComposeErrorDetail bounds composeErrorDetail's result.
 const maxComposeErrorDetail = 200
 
-// composeErrorDetail returns the first non-empty line of docker compose's
-// output, for the error a failed operation is recorded and logged with.
+// composeProgress matches the lines docker compose reports its progress in,
+// e.g. "Container ambot-node-1 Started" or "ambot Pulling".
+var composeProgress = regexp.MustCompile(`^(\S+ ){1,2}(Creat|Recreat|Start|Stopp|Remov|Wait|Healthy|Running|Pull|Download|Extract|Verify|Already exists|Built|Skipped|Interrupted)`)
+
+// composeErrorDetail returns the first line of docker compose's output that
+// isn't about its progress, for the error a failed operation is recorded and logged with.
 // That output can echo secret values back (a password containing "$" makes
 // compose report an interpolation error quoting it, for one), so every
 // known secret is replaced with a placeholder first, and only one line,
@@ -266,7 +290,7 @@ func composeErrorDetail(output []byte, secrets []string) string {
 	line := ""
 
 	for _, l := range strings.Split(string(output), "\n") {
-		if l = strings.TrimSpace(l); l != "" {
+		if l = strings.TrimSpace(l); l != "" && !composeProgress.MatchString(l) {
 			line = l
 
 			break

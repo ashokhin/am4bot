@@ -1,13 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { adminApi } from '../api/admin'
-import type { AdminNodeView } from '../api/types'
+import { ApiError } from '../api/client'
+import type { AdminNodeView, UpdateStatus } from '../api/types'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table'
+
+/** How often to ask how a running update is going. */
+const UPDATE_CHECK_MS = 3000
 
 /**
  * Admin-only, read-only: every node across every user - see
@@ -21,23 +25,47 @@ export function AdminNodesPage() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
   const [confirmUpdateOpen, setConfirmUpdateOpen] = useState(false)
-  const [updating, setUpdating] = useState(false)
+  const [starting, setStarting] = useState(false)
+  const [update, setUpdate] = useState<UpdateStatus | undefined>(undefined)
+  const updating = update?.state === 'running'
+
+  const loadUpdate = useCallback(
+    () =>
+      adminApi
+        .getUpdateStatus()
+        .then(setUpdate)
+        .catch(() => {
+          /* best-effort - the page works without the progress line */
+        }),
+    [],
+  )
+
+  useEffect(() => void loadUpdate(), [loadUpdate])
+
+  useEffect(() => {
+    if (!updating) {
+      return
+    }
+
+    const timer = setInterval(() => void loadUpdate(), UPDATE_CHECK_MS)
+
+    return () => clearInterval(timer)
+  }, [updating, loadUpdate])
 
   async function handleUpdateAll() {
-    setUpdating(true)
+    setStarting(true)
 
     try {
-      const { queued, failed } = await adminApi.updateAllNodes()
+      const { total } = await adminApi.updateAllNodes()
 
-      if (failed > 0) {
-        toast.error(t('adminNodes.updateAll.partial', { queued, failed }))
-      } else {
-        toast.success(t('adminNodes.updateAll.queued', { count: queued }))
+      if (total === 0) {
+        toast.info(t('adminNodes.updateAll.nothing'))
       }
-    } catch {
-      toast.error(t('adminNodes.updateAll.failed'))
+    } catch (err) {
+      toast.error(t(err instanceof ApiError && err.status === 409 ? 'adminNodes.updateAll.alreadyRunning' : 'adminNodes.updateAll.failed'))
     } finally {
-      setUpdating(false)
+      setStarting(false)
+      void loadUpdate()
     }
   }
 
@@ -53,10 +81,12 @@ export function AdminNodesPage() {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-semibold">{t('adminNodes.title')}</h1>
-        <Button variant="outline" disabled={updating} onClick={() => setConfirmUpdateOpen(true)} data-testid="update-all-nodes">
+        <Button variant="outline" disabled={starting || updating} onClick={() => setConfirmUpdateOpen(true)} data-testid="update-all-nodes">
           {t('adminNodes.updateAll.button')}
         </Button>
       </div>
+
+      {update && <UpdateProgress update={update} />}
 
       {loading && <p className="text-muted-foreground">{t('common.loading')}</p>}
       {loadError && (
@@ -114,4 +144,36 @@ export function AdminNodesPage() {
       />
     </div>
   )
+}
+
+/** One line on the running update, or on how the last one ended. */
+function UpdateProgress({ update }: { update: UpdateStatus }) {
+  const { t } = useTranslation()
+  const values = {
+    name: update.node_name ?? '?',
+    id: update.node_id ?? '?',
+    position: update.position,
+    total: update.total,
+    error: update.error ?? '',
+    date: update.updated_at ? new Date(update.updated_at).toLocaleString() : '',
+  }
+
+  switch (update.state) {
+    case 'running':
+      return (
+        <p role="status" className="text-sm">
+          {t('adminNodes.updateAll.running', values)}
+        </p>
+      )
+    case 'failed':
+      return (
+        <p role="alert" className="text-sm text-destructive [overflow-wrap:anywhere]">
+          {t('adminNodes.updateAll.stopped', values)}
+        </p>
+      )
+    case 'done':
+      return <p className="text-sm text-muted-foreground">{t('adminNodes.updateAll.done', values)}</p>
+    default:
+      return null
+  }
 }

@@ -409,10 +409,13 @@
     },
     "updateAll": {
       "button": "Update all nodes",
-      "confirm": "Re-pull the ambot image and restart every enabled node that has a newer one. A node that's mid-run will have that run interrupted. Nodes already on the latest image are left alone.",
-      "queued": "Update queued for {{count}} node(s).",
-      "partial": "Queued {{queued}} node(s); {{failed}} failed to queue.",
-      "failed": "Failed to queue the update."
+      "confirm": "Pull the ambot image again and restart every enabled node that has a newer one, one node at a time. The next node is updated only once the previous one is healthy. A run in progress at that moment is interrupted. Nodes already on the latest image are left alone.",
+      "failed": "Failed to start the update.",
+      "nothing": "No node is enabled, nothing to update.",
+      "alreadyRunning": "An update is already running.",
+      "running": "Updating node {{name}} (ID {{id}}), {{position}} of {{total}}…",
+      "stopped": "{{date}}: the update stopped at node {{name}} (ID {{id}}), {{position}} of {{total}}. The nodes after it were not touched. {{error}}",
+      "done": "{{date}}: all nodes updated."
     },
     "detail": {
       "ownerUuid": "Owner UUID"
