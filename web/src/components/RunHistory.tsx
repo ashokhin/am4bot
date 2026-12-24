@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
+import { ApiError } from '../api/client'
 import type { NodeRun, RunsPage } from '../api/types'
 import { Badge } from './ui/badge'
 import { Button } from './ui/button'
@@ -10,15 +12,23 @@ interface RunHistoryProps {
   nodeId: number
   /** The owner's or the admin's endpoint; must be a stable reference. */
   loadPage: (nodeId: number, before?: number) => Promise<RunsPage>
+  /** Starts a run outside the schedule; left out where that isn't allowed. */
+  runNow?: (nodeId: number) => Promise<void>
 }
 
+/** How often to look for the result of a requested run, and for how long. */
+const RUN_CHECK_MS = 10_000
+const RUN_WAIT_MS = 15 * 60_000
+
 /** A node's finished runs, newest first, with the reason of every failure. */
-export function RunHistory({ nodeId, loadPage }: RunHistoryProps) {
+export function RunHistory({ nodeId, loadPage, runNow }: RunHistoryProps) {
   const { t } = useTranslation()
   const [runs, setRuns] = useState<NodeRun[]>([])
   const [nextBefore, setNextBefore] = useState(0)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
+  // When a run was requested here; unset once its result has arrived.
+  const [requestedAt, setRequestedAt] = useState<number | undefined>(undefined)
 
   // before 0 replaces the list with the newest page, anything else extends it.
   const load = useCallback(
@@ -36,6 +46,51 @@ export function RunHistory({ nodeId, loadPage }: RunHistoryProps) {
 
   useEffect(() => void load(0), [load])
 
+  useEffect(() => {
+    if (requestedAt === undefined) {
+      return
+    }
+
+    const timer = setInterval(() => {
+      if (Date.now() - requestedAt > RUN_WAIT_MS) {
+        setRequestedAt(undefined)
+
+        return
+      }
+
+      loadPage(nodeId, 0)
+        .then((page) => {
+          // ended after the request: the requested run, or the one it joined
+          const newest = page.runs[0]
+          if (newest && Date.parse(newest.started_at) + newest.duration_seconds * 1000 > requestedAt) {
+            setRuns(page.runs)
+            setNextBefore(page.next_before)
+            setRequestedAt(undefined)
+          }
+        })
+        .catch(() => {
+          /* the next check may succeed */
+        })
+    }, RUN_CHECK_MS)
+
+    return () => clearInterval(timer)
+  }, [requestedAt, nodeId, loadPage])
+
+  async function handleRunNow() {
+    if (!runNow) {
+      return
+    }
+
+    setRequestedAt(Date.now())
+
+    try {
+      await runNow(nodeId)
+    } catch (err) {
+      setRequestedAt(undefined)
+      toast.error(t(err instanceof ApiError && err.status === 409 ? 'runs.errors.disabled' : 'runs.errors.runFailed'))
+    }
+  }
+
   function reload(before: number) {
     setLoading(true)
     void load(before)
@@ -52,11 +107,23 @@ export function RunHistory({ nodeId, loadPage }: RunHistoryProps) {
     <Card>
       <CardHeader className="flex flex-row items-center justify-between">
         <CardTitle className="text-base">{t('runs.title')}</CardTitle>
-        <Button type="button" variant="outline" size="sm" disabled={loading} onClick={() => reload(0)}>
-          {t('runs.refresh')}
-        </Button>
+        <div className="flex gap-2">
+          {runNow && (
+            <Button type="button" size="sm" disabled={requestedAt !== undefined} onClick={() => void handleRunNow()}>
+              {t('runs.runNow')}
+            </Button>
+          )}
+          <Button type="button" variant="outline" size="sm" disabled={loading} onClick={() => reload(0)}>
+            {t('runs.refresh')}
+          </Button>
+        </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
+        {requestedAt !== undefined && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {t('runs.waiting')}
+          </p>
+        )}
         {loadError && (
           <p role="alert" className="text-sm text-destructive">
             {t('runs.errors.loadFailed')}

@@ -356,6 +356,11 @@ never affects the run. Standalone installs report nothing.
 
 Runs are kept for `--retention.runs-days`.
 
+"Run now" above the list starts a run of an enabled node outside its schedule:
+apiserver queues a `run` operation, and orchestrator sends the node's `ambot` a
+`SIGUSR1`. A run that is already going on is not repeated. A standalone `ambot`
+on Linux or macOS reacts to `SIGUSR1` in the same way.
+
 ### Telegram notifications
 
 Optional twice over: the deployment has to have a bot, and each user has to

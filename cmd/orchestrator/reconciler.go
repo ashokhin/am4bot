@@ -65,6 +65,26 @@ func (r *reconciler) nodeDir(nodeID int64) string {
 	return filepath.Join(r.composeDir, "node-"+strconv.FormatInt(nodeID, 10))
 }
 
+// projectName returns the compose project a node's containers belong to.
+func projectName(nodeID int64) string {
+	return "am4bot-node-" + strconv.FormatInt(nodeID, 10)
+}
+
+// startRun tells a node's running ambot to start a run now, by sending it
+// SIGUSR1 through the container's init. It goes through "exec" because
+// Docker takes any "kill" for a wish to stop the container, and wouldn't
+// restart it after a crash or a reboot.
+func (r *reconciler) startRun(ctx context.Context, op store.NodeOperation) error {
+	if op.NodeID == nil {
+		return errors.New("the node has been deleted")
+	}
+
+	composePath := filepath.Join(r.nodeDir(*op.NodeID), "docker-compose.yml")
+
+	return r.runComposeCommand(ctx, composePath, projectName(*op.NodeID), nil,
+		"exec", "-T", ambotServiceName, "kill", "-USR1", "1")
+}
+
 // reconcileNode makes one node's containers match its current desired
 // state: fetches the provisioning bundle (placement + whatever secrets
 // the VPN container's env unavoidably needs - see
@@ -92,7 +112,7 @@ func (r *reconciler) reconcileNode(ctx context.Context, op store.NodeOperation) 
 	}
 
 	composePath := filepath.Join(dir, "docker-compose.yml")
-	project := "am4bot-node-" + strconv.FormatInt(bundle.NodeID, 10)
+	project := projectName(bundle.NodeID)
 
 	if bundle.Enabled {
 		return r.runComposeCommand(ctx, composePath, project, bundleSecrets(bundle), "up", "-d")
@@ -126,7 +146,7 @@ func (r *reconciler) deleteNode(ctx context.Context, op store.NodeOperation) err
 		return nil
 	}
 
-	project := "am4bot-node-" + strconv.FormatInt(nodeID, 10)
+	project := projectName(nodeID)
 
 	if err := r.runComposeCommand(ctx, composePath, project, nil, "down", "--volumes"); err != nil {
 		return err

@@ -27,6 +27,8 @@ type NodeOperation struct {
 const (
 	OpReconcile = "reconcile"
 	OpDelete    = "delete"
+	// OpRun starts a run of an enabled node outside its schedule.
+	OpRun = "run"
 )
 
 const (
@@ -68,6 +70,22 @@ func (s *Store) EnqueueOperation(ctx context.Context, nodeID int64, opType strin
 	}
 
 	return &op, nil
+}
+
+// EnqueueRun queues an OpRun for nodeID, unless one is already waiting:
+// pressing the button twice must not make two runs.
+func (s *Store) EnqueueRun(ctx context.Context, nodeID int64) error {
+	if _, err := s.db.ExecContext(ctx, `
+		INSERT INTO node_operations (node_id, op_type)
+		SELECT $1, $2
+		WHERE NOT EXISTS (
+			SELECT 1 FROM node_operations WHERE node_id = $1 AND op_type = $2 AND status IN ($3, $4)
+		)
+	`, nodeID, OpRun, StatusPending, StatusRunning); err != nil {
+		return fmt.Errorf("enqueueing a run of node %d: %w", nodeID, err)
+	}
+
+	return nil
 }
 
 // ClaimPendingOperations atomically marks up to limit pending operations

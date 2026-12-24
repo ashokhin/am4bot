@@ -181,6 +181,7 @@ func NewServer(st *store.Store, tokens *auth.TokenManager, enc *secrets.Encrypto
 	publicMux.HandleFunc("PATCH /api/nodes/{id}", s.requireNonAdminUser(s.handleUpdateNode))
 	publicMux.HandleFunc("DELETE /api/nodes/{id}", s.requireNonAdminUser(s.handleDeleteNode))
 	publicMux.HandleFunc("GET /api/nodes/{id}/runs", s.requireNonAdminUser(s.handleListNodeRuns))
+	publicMux.HandleFunc("POST /api/nodes/{id}/runs", s.requireNonAdminUser(s.handleRunNode))
 
 	// Admin-only: every node across every user, read-only (no create/edit
 	// - an admin manages the VPN catalog and provider account, not

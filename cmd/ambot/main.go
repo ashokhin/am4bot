@@ -157,6 +157,11 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// Asking for a run outside the schedule. Caught from the start, because
+	// the signal would otherwise end the process.
+	runRequests := make(chan os.Signal, 1)
+	notifyRunRequests(runRequests)
+
 	// Listen before the first run, which can take minutes: until then the
 	// container health check fails and Prometheus sees the node as down.
 	listener, err := net.Listen("tcp", *webAddr)
@@ -207,21 +212,9 @@ func main() {
 	// the earliest upcoming run across all of them.
 	entryIDs := make([]cron.EntryID, 0, len(bot.Conf.CronSchedules))
 
-	// runJob is shared by every schedule entry. It applies the configured
-	// "floating start" jitter, then runs the bot - skipping (rather than
-	// blocking) if a previous run is still in progress.
-	runJob := func() {
-		if bot.Conf.CronJitterSeconds > 0 {
-			delay := time.Duration(rand.IntN(bot.Conf.CronJitterSeconds+1)) * time.Second
-			slog.Info("floating start delay", "delay", delay)
-
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(delay):
-			}
-		}
-
+	// startRun runs the bot - skipping (rather than blocking) if a previous
+	// run is still in progress.
+	startRun := func() {
 		if !runMu.TryLock() {
 			slog.Warn("previous run still in progress, skipping this trigger")
 
@@ -257,6 +250,23 @@ func main() {
 		}
 	}
 
+	// runJob is shared by every schedule entry. It applies the configured
+	// "floating start" jitter before the run.
+	runJob := func() {
+		if bot.Conf.CronJitterSeconds > 0 {
+			delay := time.Duration(rand.IntN(bot.Conf.CronJitterSeconds+1)) * time.Second
+			slog.Info("floating start delay", "delay", delay)
+
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(delay):
+			}
+		}
+
+		startRun()
+	}
+
 	// register the shared job against every configured schedule
 	for _, schedule := range bot.Conf.CronSchedules {
 		entryID, err := c.AddFunc(schedule, runJob)
@@ -286,13 +296,31 @@ func main() {
 	slog.Info("job scheduled", "schedules", bot.Conf.CronSchedules, "jitter_seconds", bot.Conf.CronJitterSeconds,
 		"next_run", initialNextRun)
 
+	// what was asked for during the first run has just been done
+	select {
+	case <-runRequests:
+	default:
+	}
+
 	// block until a shutdown signal cancels the context
-	<-ctx.Done()
+	for ctx.Err() == nil {
+		select {
+		case <-ctx.Done():
+		case <-runRequests:
+			slog.Info("run requested outside the schedule")
+
+			go startRun()
+		}
+	}
+
 	slog.Info("shutdown signal received, stopping")
 
 	// stop the cron scheduler from starting new jobs
 	cronCtx := c.Stop()
 	<-cronCtx.Done()
+
+	// a run started on request isn't one of cron's jobs
+	runMu.Lock()
 
 	// gracefully shut down the HTTP server
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

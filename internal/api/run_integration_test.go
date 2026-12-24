@@ -190,3 +190,69 @@ func TestRunHistory(t *testing.T) {
 		t.Errorf("without a session = %d, want 401", resp.StatusCode)
 	}
 }
+
+func TestRunNow(t *testing.T) {
+	srv, admin, st, enc := testServerWithDeps(t)
+
+	mustCreateAdmin(t, st, "admin1", "adminpass123")
+	loginUser(t, admin, "admin1", "adminpass123")
+
+	owner := mustSignInNewUser(t, srv.URL, admin, "owner1")
+	other := mustSignInNewUser(t, srv.URL, admin, "other1")
+	id := mustGiveFirstNodeToken(t, st, enc, "owner1", "node-token")
+	path := fmt.Sprintf("/api/nodes/%d", id)
+
+	run := func(c *client, want int) {
+		t.Helper()
+
+		if resp, body := c.do(t, http.MethodPost, path+"/runs", nil); resp.StatusCode != want {
+			t.Errorf("run now = %d %v, want %d", resp.StatusCode, body, want)
+		}
+	}
+
+	run(owner, http.StatusConflict) // new nodes are disabled
+
+	if resp, body := owner.do(t, http.MethodPatch, path, map[string]any{
+		"game_username": "player1", "game_password": "secret1", "enabled": true,
+	}); resp.StatusCode != http.StatusOK {
+		t.Fatalf("enabling the node: %d %v", resp.StatusCode, body)
+	}
+
+	run(other, http.StatusNotFound)
+	run(admin, http.StatusForbidden)
+	run(&client{base: srv.URL, jar: map[string]string{}}, http.StatusUnauthorized)
+	run(owner, http.StatusAccepted)
+	run(owner, http.StatusAccepted)
+
+	runs := func() (count int, last int64) {
+		t.Helper()
+
+		ops, err := st.ClaimPendingOperations(context.Background(), 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, op := range ops {
+			if op.OpType == store.OpRun && op.NodeID != nil && *op.NodeID == id {
+				count, last = count+1, op.ID
+			}
+		}
+
+		return count, last
+	}
+
+	count, opID := runs()
+	if count != 1 {
+		t.Fatalf("%d runs queued after pressing twice, want 1", count)
+	}
+
+	if err := st.FinishOperation(context.Background(), opID, true, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	run(owner, http.StatusAccepted)
+
+	if count, _ := runs(); count != 1 {
+		t.Errorf("%d runs queued after the first one finished, want 1", count)
+	}
+}

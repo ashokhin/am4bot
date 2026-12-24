@@ -8,7 +8,7 @@ import { Button } from '../components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table'
 
 /** Actions whose target is a node id, shown as "node #id". */
-const NODE_ACTIONS = new Set(['create_node', 'update_node', 'delete_node', 'set_node_log_level'])
+const NODE_ACTIONS = new Set(['create_node', 'update_node', 'delete_node', 'run_node', 'set_node_log_level'])
 
 /** Admin-only: every change made through the API, newest first, a page at a time. */
 export function AdminAuditPage() {

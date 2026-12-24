@@ -56,6 +56,9 @@ func rotatedLogs() *composeLogging {
 	return &composeLogging{Driver: "json-file", Options: map[string]string{"max-size": "10m", "max-file": "3"}}
 }
 
+// ambotServiceName is the compose service key of the node's bot.
+const ambotServiceName = "ambot"
+
 // vpnServiceName is the compose service key the VPN container is defined
 // under. ambot's network_mode: "service:<name>" must use THIS name, not the
 // container_name (e.g. "vpn-node-1"): compose resolves it against service
@@ -142,7 +145,7 @@ func (r *reconciler) writeComposeFiles(dir string, bundle *api.ProvisionResponse
 		ambotSvc.Ports = []string{fmt.Sprintf("%d:9150", bundle.PrometheusPort)}
 	}
 
-	compose.Services["ambot"] = ambotSvc
+	compose.Services[ambotServiceName] = ambotSvc
 
 	data, err := yaml.Marshal(compose)
 	if err != nil {

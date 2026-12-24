@@ -248,8 +248,12 @@
       "details": "Details"
     },
     "errors": {
-      "loadFailed": "Failed to load the run history."
-    }
+      "loadFailed": "Failed to load the run history.",
+      "disabled": "The node is disabled. Enable it and save first.",
+      "runFailed": "The run couldn't be requested."
+    },
+    "runNow": "Run now",
+    "waiting": "Run requested. Its result will appear here in a few minutes."
   },
   "telegram": {
     "title": "Telegram notifications",
@@ -501,7 +505,8 @@
       "update_all_nodes": "Updated all nodes",
       "update_node": "Updated node",
       "connect_telegram": "Asked to connect Telegram",
-      "disconnect_telegram": "Disconnected Telegram"
+      "disconnect_telegram": "Disconnected Telegram",
+      "run_node": "Started a run"
     }
   }
 }

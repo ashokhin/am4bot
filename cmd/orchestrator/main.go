@@ -278,6 +278,8 @@ func (r *reconciler) runOperation(ctx context.Context, op store.NodeOperation) (
 		return r.reconcileNode(opCtx, op)
 	case store.OpDelete:
 		return r.deleteNode(opCtx, op)
+	case store.OpRun:
+		return r.startRun(opCtx, op)
 	default:
 		return fmt.Errorf("unknown op_type %q", op.OpType)
 	}

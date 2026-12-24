@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"strconv"
 
 	"github.com/ashokhin/am4bot/internal/runreport"
 	"github.com/ashokhin/am4bot/internal/store"
@@ -118,6 +119,56 @@ func (s *Server) handleListNodeRuns(w http.ResponseWriter, r *http.Request) {
 
 		return err
 	})
+}
+
+// handleRunNode queues a run of one of the caller's own nodes, outside its
+// schedule. It answers before the run starts; the result shows up in the
+// run history like any other.
+func (s *Server) handleRunNode(w http.ResponseWriter, r *http.Request) {
+	userID, err := s.currentUserID(r)
+	if err != nil {
+		slog.Error("resolving current user", "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to start a run")
+
+		return
+	}
+
+	id, err := nodeIDFromPath(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid node id")
+
+		return
+	}
+
+	n, err := s.store.GetNode(r.Context(), userID, id)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "node not found")
+
+			return
+		}
+
+		slog.Error("getting node", "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to start a run")
+
+		return
+	}
+
+	if !n.Enabled {
+		writeError(w, http.StatusConflict, "the node is disabled")
+
+		return
+	}
+
+	if err := s.store.EnqueueRun(r.Context(), n.ID); err != nil {
+		slog.Error("enqueueing a run", "node_id", n.ID, "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to start a run")
+
+		return
+	}
+
+	s.audit(r, "run_node", strconv.FormatInt(n.ID, 10))
+	w.WriteHeader(http.StatusAccepted)
 }
 
 // handleAdminListNodeRuns is handleListNodeRuns for any user's node.
