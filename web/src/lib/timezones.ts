@@ -20,7 +20,8 @@ function supportedTimezones(): string[] {
 
   if (typeof intl.supportedValuesOf === 'function') {
     try {
-      return intl.supportedValuesOf('timeZone')
+      // Chrome leaves out UTC, the zone every new node starts with.
+      return Array.from(new Set(['UTC', ...intl.supportedValuesOf('timeZone')]))
     } catch {
       // fall through to the fallback below
     }
