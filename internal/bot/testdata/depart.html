@@ -1,0 +1,39 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>depart fixture</title></head>
+<body>
+<!--
+  A stand-in for the game's flight list, built from the selectors in
+  internal/model/css.go: 25 aircraft ready to depart and a grounded one. As in
+  the game, "Depart All" sends at most 20 at a time and never the grounded one.
+  The fuel pop-up shows full tanks.
+-->
+<div id="flightInfo">
+  <div><button class="btn-xs">Refresh</button><button class="btn-xs" onclick="depart()">Depart All</button></div>
+  <div id="landedList"></div>
+</div>
+<div id="smallMainMenu">
+  <div id="mapMaint" data-original-title="Fuel &amp; co2" onclick="document.getElementById('popup').style.display='block'">Fuel</div>
+</div>
+<div id="popup" style="display:none">
+  <span onclick="closePop();document.getElementById('rewardPopup').style.display='none';">close</span>
+  <button id="popBtn1">Fuel</button><button id="popBtn2">CO2</button>
+  <div id="fuelMain">
+    <div><span>Price</span><span>per 1,000</span><span class="text-danger"><b>$ 650</b></span><span class="s-text">12,000,000 Lbs</span></div>
+    <span id="holding">12,000,000</span>
+  </div>
+</div>
+<div id="rewardPopup"></div>
+<script>
+  window.departClicks = 0;
+  const list = document.getElementById('landedList');
+  list.innerHTML = '<div class="flight-list-sorting grounded">G</div>' + '<div class="flight-list-sorting">A</div>'.repeat(25);
+
+  function closePop() { document.getElementById('popup').style.display = 'none'; }
+  function depart() {
+    window.departClicks++;
+    [...list.querySelectorAll('.flight-list-sorting:not(.grounded)')].slice(0, 20).forEach((row) => row.remove());
+  }
+</script>
+</body>
+</html>

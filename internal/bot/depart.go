@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"math"
 
@@ -15,15 +16,17 @@ func (b *Bot) depart(ctx context.Context) error {
 	slog.Info("depart all available aircraft")
 
 	// get the number of aircraft ready for departure
-	aircraftReadyForDepart := b.getReadyForDepart(ctx)
+	aircraftReadyForDepart, err := b.getReadyForDepart(ctx)
+	if err != nil {
+		return fmt.Errorf("depart: %w", err)
+	}
+
 	// calculate maximum retries, because the "Depart" button may process only 20 aircraft at a time
 	// also to avoid infinite loops when aircraft has been grounded
 	maxRetries := int(math.Round(float64(aircraftReadyForDepart)/20) + 1)
 
 	// loop until all aircraft have departed or maximum retries reached
 	for (aircraftReadyForDepart > 0) && (maxRetries > 0) {
-		var availableAfterDepart int
-
 		slog.Info("depart available aircraft", "ready to depart", aircraftReadyForDepart, "depart retries", maxRetries)
 
 		// If the button isn't there (a slow-rendering popup, an unexpected
@@ -38,7 +41,10 @@ func (b *Bot) depart(ctx context.Context) error {
 		// click the "Depart All" button
 		utils.DoClickElement(ctx, model.BUTTON_FI_DEPART_ALL)
 		// get the number of aircraft still ready for departure
-		availableAfterDepart = b.getReadyForDepart(ctx)
+		availableAfterDepart, err := b.getReadyForDepart(ctx)
+		if err != nil {
+			return fmt.Errorf("depart: %w", err)
+		}
 
 		departedThisIteration := aircraftReadyForDepart - availableAfterDepart
 
@@ -65,6 +71,12 @@ func (b *Bot) depart(ctx context.Context) error {
 		}
 	}
 
+	// the checks above take the end of the run for a missing button or a
+	// failed refuel, so don't report the flights left behind as a success
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("depart: run ended with %d aircraft ready to depart: %w", aircraftReadyForDepart, err)
+	}
+
 	return nil
 }
 
@@ -79,14 +91,12 @@ func (b *Bot) depart(ctx context.Context) error {
 // excludes it (see model/css.go). Counting it here used to make depart()
 // believe an aircraft the "Depart All" button won't move was still ready,
 // clicking that inert button every iteration until the whole run timed out.
-func (b *Bot) getReadyForDepart(ctx context.Context) int {
+func (b *Bot) getReadyForDepart(ctx context.Context) (int, error) {
 	// AtLeast(0): an empty landed list is a valid state, not an error.
 	landedRows, err := utils.Run(ctx, chromedp.Nodes(chromedp.CSSAll(model.LIST_FI_LANDED), chromedp.AtLeast(0)))
 	if err != nil {
-		slog.Debug("the landed aircraft list not found, assuming 0 ready for depart", "error", err)
-
-		return 0
+		return 0, fmt.Errorf("count aircraft ready to depart: %w", err)
 	}
 
-	return len(landedRows)
+	return len(landedRows), nil
 }
