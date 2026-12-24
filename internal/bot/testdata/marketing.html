@@ -18,7 +18,7 @@
 <div id="rewardPopup"></div>
 <script>
   window.orders = [];
-  const ecoCost = new URLSearchParams(location.search).get('eco') || '2,000';
+  const ecoCost = new URLSearchParams(location.search).has('expensive-eco') ? '50,000' : '2,000';
   const campaigns = [
     { name: 'Airline reputation', active: '' },
     { name: 'Cargo reputation', active: '10:00:00' },

@@ -95,7 +95,7 @@ func TestMarketingStartsOnlyMissingAffordableCampaigns(t *testing.T) {
 		wantSpent  float64
 	}{
 		{name: "both missing ones", page: "marketing.html", wantOrders: []string{"Airline reputation 6", "Eco friendly 12"}, wantSpent: 5_000},
-		{name: "not one over the budget", page: "marketing.html?eco=50,000", wantOrders: []string{"Airline reputation 6"}, wantSpent: 3_000},
+		{name: "not one over the budget", page: "marketing.html?expensive-eco", wantOrders: []string{"Airline reputation 6"}, wantSpent: 3_000},
 	}
 
 	for _, tt := range tests {
