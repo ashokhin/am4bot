@@ -183,6 +183,7 @@ func NewServer(st *store.Store, tokens *auth.TokenManager, enc *secrets.Encrypto
 	publicMux.HandleFunc("PATCH /api/nodes/{id}", s.requireNonAdminUser(s.handleUpdateNode))
 	publicMux.HandleFunc("DELETE /api/nodes/{id}", s.requireNonAdminUser(s.handleDeleteNode))
 	publicMux.HandleFunc("GET /api/nodes/{id}/runs", s.requireNonAdminUser(s.handleListNodeRuns))
+	publicMux.HandleFunc("GET /api/nodes/{id}/runs/{run}/screenshots/{service}", s.requireNonAdminUser(s.handleGetRunScreenshot))
 	publicMux.HandleFunc("POST /api/nodes/{id}/runs", s.requireNonAdminUser(s.handleRunNode))
 
 	// Admin-only: every node across every user, read-only (no create/edit
@@ -191,6 +192,7 @@ func NewServer(st *store.Store, tokens *auth.TokenManager, enc *secrets.Encrypto
 	publicMux.HandleFunc("GET /api/admin/nodes", s.requireAdmin(s.handleListAllNodes))
 	publicMux.HandleFunc("GET /api/admin/nodes/{id}", s.requireAdmin(s.handleAdminGetNode))
 	publicMux.HandleFunc("GET /api/admin/nodes/{id}/runs", s.requireAdmin(s.handleAdminListNodeRuns))
+	publicMux.HandleFunc("GET /api/admin/nodes/{id}/runs/{run}/screenshots/{service}", s.requireAdmin(s.handleAdminGetRunScreenshot))
 	// Re-pull the ambot image and recreate every enabled node whose image
 	// changed, one by one - see handleUpdateAllNodes' doc comment.
 	publicMux.HandleFunc("GET /api/admin/nodes/update-all", s.requireAdmin(s.handleGetUpdateStatus))
@@ -254,6 +256,7 @@ func NewServer(st *store.Store, tokens *auth.TokenManager, enc *secrets.Encrypto
 	// container calls this, not a browser.
 	internalMux.HandleFunc("GET /internal/nodes/{id}/config", s.handleInternalGetNodeConfig)
 	internalMux.HandleFunc("POST /internal/nodes/{id}/runs", s.handleInternalReportRun)
+	internalMux.HandleFunc("PUT /internal/nodes/{id}/runs/screenshots/{service}", s.handleInternalReportScreenshot)
 
 	// Orchestrator-only, guarded by the shared OrchestratorToken rather
 	// than a node's own config token - the caller here is the

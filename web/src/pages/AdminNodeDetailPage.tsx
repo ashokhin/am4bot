@@ -179,7 +179,7 @@ export function AdminNodeDetailPage() {
         </CardContent>
       </Card>
 
-      <RunHistory key={id} nodeId={Number(id)} loadPage={adminApi.listNodeRuns} />
+      <RunHistory key={id} nodeId={Number(id)} loadPage={adminApi.listNodeRuns} screenshotUrl={adminApi.runScreenshotUrl} />
     </div>
   )
 }

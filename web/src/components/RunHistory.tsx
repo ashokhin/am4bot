@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { ApiError } from '../api/client'
 import type { NodeRun, RunsPage } from '../api/types'
+import { FailureScreenshot } from './FailureScreenshot'
 import { Badge } from './ui/badge'
 import { Button } from './ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card'
@@ -12,6 +13,8 @@ interface RunHistoryProps {
   nodeId: number
   /** The owner's or the admin's endpoint; must be a stable reference. */
   loadPage: (nodeId: number, before?: number) => Promise<RunsPage>
+  /** The address of a failure's screenshot, for the same reader. */
+  screenshotUrl: (nodeId: number, runId: number, service: string) => string
   /** Starts a run outside the schedule; left out where that isn't allowed. */
   runNow?: (nodeId: number) => Promise<void>
 }
@@ -21,7 +24,7 @@ const RUN_CHECK_MS = 10_000
 const RUN_WAIT_MS = 15 * 60_000
 
 /** A node's finished runs, newest first, with the reason of every failure. */
-export function RunHistory({ nodeId, loadPage, runNow }: RunHistoryProps) {
+export function RunHistory({ nodeId, loadPage, screenshotUrl, runNow }: RunHistoryProps) {
   const { t } = useTranslation()
   const [runs, setRuns] = useState<NodeRun[]>([])
   const [nextBefore, setNextBefore] = useState(0)
@@ -103,6 +106,10 @@ export function RunHistory({ nodeId, loadPage, runNow }: RunHistoryProps) {
     return minutes > 0 ? t('runs.minutes', { minutes, seconds }) : t('runs.seconds', { seconds })
   }
 
+  function serviceName(service: string) {
+    return service === 'sign_in' ? t('runs.signIn') : service
+  }
+
   // They come in the order they were reported in: a run after those that were
   // skipped because of it.
   const newestFirst = [...runs].sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at))
@@ -165,8 +172,18 @@ export function RunHistory({ nodeId, loadPage, runNow }: RunHistoryProps) {
                       {run.skipped && <p className="text-muted-foreground">{t('runs.skippedReason')}</p>}
                       {run.failures.map((f) => (
                         <p key={f.service}>
-                          <span className="font-medium">{f.service === 'sign_in' ? t('runs.signIn') : f.service}</span>
+                          <span className="font-medium">{serviceName(f.service)}</span>
                           {f.error && <span className="text-muted-foreground">: {f.error}</span>}
+                          {run.screenshots?.includes(f.service) && (
+                            <>
+                              {' '}
+                              <FailureScreenshot
+                                url={screenshotUrl(nodeId, run.id, f.service)}
+                                service={serviceName(f.service)}
+                                time={new Date(run.started_at).toLocaleString()}
+                              />
+                            </>
+                          )}
                         </p>
                       ))}
                       {run.not_run.length > 0 && (

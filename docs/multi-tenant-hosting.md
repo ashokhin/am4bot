@@ -365,6 +365,13 @@ never affects the run. Standalone installs report nothing.
 A run that was due while the previous one was still going on doesn't take place.
 It is listed too, as skipped, and doesn't count for the notifications below.
 
+A failure comes with a screenshot of what the game showed at that moment, if it
+could be taken. `ambot` sends it after the report, to `PUT
+/internal/nodes/{id}/runs/screenshots/{service}`, as a JPEG of at most 1 MiB. It
+shows the player's account, so only the node's owner and admins can open it. The
+newest 50 of a node are kept, and none for longer than
+`--retention.screenshots-days`.
+
 Runs are kept for `--retention.runs-days`.
 
 "Run now" above the list starts a run of an enabled node outside its schedule:
@@ -671,6 +678,7 @@ stuck.
 | `--telegram.bot-token` | `TELEGRAM_BOT_TOKEN` | | *(empty)* | Token of the Telegram bot users can opt in to notifications from, see [Telegram notifications](#telegram-notifications). Empty turns the feature off. |
 | `--telegram.api-url` | `TELEGRAM_API_URL` | | `https://api.telegram.org` | Bot API server, for those who run their own. |
 | `--retention.runs-days` | `RETENTION_RUNS_DAYS` | | `30` | Days to keep each node's run history. `0` keeps it forever. |
+| `--retention.screenshots-days` | `RETENTION_SCREENSHOTS_DAYS` | | `7` | Days to keep the screenshots of failures shown in the run history. `0` keeps them as long as the run. |
 
 ### `orchestrator`
 

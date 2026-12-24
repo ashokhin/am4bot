@@ -71,6 +71,8 @@ var (
 				Envar("RETENTION_AUDIT_DAYS").Default("365").Int()
 	runsRetentionDays = kingpin.Flag("retention.runs-days", "Days to keep each node's run history. 0 keeps it forever.").
 				Envar("RETENTION_RUNS_DAYS").Default("30").Int()
+	screenshotsRetentionDays = kingpin.Flag("retention.screenshots-days", "Days to keep the screenshots of failures shown in the run history. 0 keeps them as long as the run.").
+					Envar("RETENTION_SCREENSHOTS_DAYS").Default("7").Int()
 	telegramBotToken = kingpin.Flag("telegram.bot-token", "Token of a Telegram bot (from @BotFather) that lets users opt in to notifications about their nodes. Prefer the environment variable so it doesn't appear in `ps`. Empty (the default) turns the feature off.").
 				Envar("TELEGRAM_BOT_TOKEN").Default("").String()
 	telegramAPIURL = kingpin.Flag("telegram.api-url", "Telegram Bot API server, for those who run their own.").
@@ -197,7 +199,8 @@ func run() error {
 		MaxHeaderBytes:    1 << 20, // 1 MiB
 	}
 
-	if *loginHistoryRetentionDays < 0 || *operationsRetentionDays < 0 || *auditRetentionDays < 0 || *runsRetentionDays < 0 {
+	if *loginHistoryRetentionDays < 0 || *operationsRetentionDays < 0 || *auditRetentionDays < 0 || *runsRetentionDays < 0 ||
+		*screenshotsRetentionDays < 0 {
 		return errors.New("--retention.* days must not be negative")
 	}
 
@@ -206,6 +209,7 @@ func run() error {
 		FinishedOperations: time.Duration(*operationsRetentionDays) * 24 * time.Hour,
 		AuditLog:           time.Duration(*auditRetentionDays) * 24 * time.Hour,
 		Runs:               time.Duration(*runsRetentionDays) * 24 * time.Hour,
+		Screenshots:        time.Duration(*screenshotsRetentionDays) * 24 * time.Hour,
 	}
 	go runRetention(ctx, func(ctx context.Context) (store.PruneResult, error) {
 		return st.PruneHistory(ctx, retention)

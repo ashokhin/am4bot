@@ -1,3 +1,4 @@
+import { BASE_PATH } from '../basePath'
 import { api } from './client'
 import type {
   AdminNodeView,
@@ -33,6 +34,8 @@ export const adminApi = {
   getUpdateStatus: () => api.get<UpdateStatus>('/api/admin/nodes/update-all'),
   getNode: (id: number) => api.get<AdminNodeView>(`/api/admin/nodes/${id}`),
   listNodeRuns: (id: number, before = 0) => api.get<RunsPage>(`/api/admin/nodes/${id}/runs${before ? `?before=${before}` : ''}`),
+  runScreenshotUrl: (id: number, run: number, service: string) =>
+    `${BASE_PATH}/api/admin/nodes/${id}/runs/${run}/screenshots/${encodeURIComponent(service)}`,
   setNodeLogLevel: (id: number, req: SetNodeLogLevelRequest) => api.put<void>(`/api/admin/nodes/${id}/log-level`, req),
   // Newest first; pass the previous page's next_before to page further back.
   listAuditEvents: (before = 0) => api.get<AuditPage>(`/api/admin/audit${before ? `?before=${before}` : ''}`),

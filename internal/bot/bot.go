@@ -154,7 +154,7 @@ func (b *Bot) run(ctx context.Context, timeStart time.Time, report *runreport.Re
 
 	if signInErr != nil {
 		report.Fail(signInService, signInErr)
-		snapshots.serviceFailed(signInService, signInErr)
+		report.AddScreenshot(signInService, b.reportedScreenshot(snapshots.serviceFailed(signInService, signInErr)))
 
 		return signInErr
 	}
@@ -175,7 +175,7 @@ func (b *Bot) run(ctx context.Context, timeStart time.Time, report *runreport.Re
 	failed, servicesErr := runServices(taskCtx, b.Conf.Services, services,
 		func(name string, err error) {
 			report.Fail(name, err)
-			snapshots.serviceFailed(name, err)
+			report.AddScreenshot(name, b.reportedScreenshot(snapshots.serviceFailed(name, err)))
 		},
 		func(ctx context.Context) error { return utils.Do(ctx, utils.RefreshPage()) },
 	)
@@ -218,6 +218,21 @@ func (b *Bot) run(ctx context.Context, timeStart time.Time, report *runreport.Re
 	b.PrometheusMetrics.LastRunTimestampSeconds.SetToCurrentTime()
 
 	return nil
+}
+
+// reportedScreenshot returns a screenshot in the form a run is reported with,
+// nil if there is none or nobody to report it to.
+func (b *Bot) reportedScreenshot(page []byte) []byte {
+	if b.OnRunFinished == nil || len(page) == 0 {
+		return nil
+	}
+
+	small, err := smallScreenshot(page)
+	if err != nil {
+		slog.Warn("the run is reported without a screenshot of the failure", "error", err)
+	}
+
+	return small
 }
 
 // signIn opens the game, signs in if the saved session is gone, and reads the

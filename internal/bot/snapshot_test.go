@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image/jpeg"
+	"image/png"
 	"os"
 	"path/filepath"
 	"slices"
@@ -75,7 +77,7 @@ func TestSnapshotShowsThePageOfTheFailedStep(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s.serviceFailed("hubs", fmt.Errorf("repairing: %w", err))
+	shot := s.serviceFailed("hubs", fmt.Errorf("repairing: %w", err))
 
 	files := readSnapshot(t, s.dir, "hubs")
 
@@ -85,6 +87,21 @@ func TestSnapshotShowsThePageOfTheFailedStep(t *testing.T) {
 
 	if !bytes.HasPrefix(files["page.png"], []byte("\x89PNG")) {
 		t.Error("page.png is not a PNG image")
+	}
+
+	small, err := smallScreenshot(shot)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	page, err := png.DecodeConfig(bytes.NewReader(shot))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reported, err := jpeg.DecodeConfig(bytes.NewReader(small))
+	if err != nil || reported.Width != page.Width || reported.Height != page.Height {
+		t.Errorf("reported screenshot is %dx%d (error %v), want %dx%d", reported.Width, reported.Height, err, page.Width, page.Height)
 	}
 
 	if report := string(files["error.txt"]); !strings.Contains(report, "error: repairing: ") || !strings.Contains(report, "/snapshot.html") {

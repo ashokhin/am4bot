@@ -22,6 +22,9 @@ type RetentionPolicy struct {
 	AuditLog time.Duration
 	// Runs bounds node_runs, each node's run history.
 	Runs time.Duration
+	// Screenshots bounds node_run_screenshots. A screenshot never outlives
+	// its run.
+	Screenshots time.Duration
 }
 
 // PruneResult counts the rows one PruneHistory call deleted, per table.
@@ -33,11 +36,12 @@ type PruneResult struct {
 	ExpiredSessions    int64
 	AuditEvents        int64
 	NodeRuns           int64
+	Screenshots        int64
 }
 
 // Total is the number of rows deleted across every table.
 func (r PruneResult) Total() int64 {
-	return r.LoginAttempts + r.LoginBanEvents + r.ExpiredLoginBans + r.FinishedOperations + r.ExpiredSessions + r.AuditEvents + r.NodeRuns
+	return r.LoginAttempts + r.LoginBanEvents + r.ExpiredLoginBans + r.FinishedOperations + r.ExpiredSessions + r.AuditEvents + r.NodeRuns + r.Screenshots
 }
 
 // PruneHistory deletes history older than policy allows, plus login bans
@@ -82,6 +86,14 @@ func (s *Store) PruneHistory(ctx context.Context, policy RetentionPolicy) (Prune
 		if err := s.prune(ctx, &res.NodeRuns, "node runs",
 			`DELETE FROM node_runs WHERE created_at < now() - make_interval(secs => $1)`,
 			policy.Runs.Seconds()); err != nil {
+			return res, err
+		}
+	}
+
+	if policy.Screenshots > 0 {
+		if err := s.prune(ctx, &res.Screenshots, "screenshots of failures",
+			`DELETE FROM node_run_screenshots WHERE created_at < now() - make_interval(secs => $1)`,
+			policy.Screenshots.Seconds()); err != nil {
 			return res, err
 		}
 	}

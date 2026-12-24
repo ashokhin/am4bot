@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -21,6 +22,8 @@ const (
 	MaxErrorLength = 500
 	// sendTimeout bounds one attempt to deliver a report.
 	sendTimeout = 15 * time.Second
+	// MaxScreenshotBytes bounds one screenshot.
+	MaxScreenshotBytes = 1 << 20
 )
 
 // Failure is one service that didn't finish.
@@ -30,6 +33,9 @@ type Failure struct {
 	Service string `json:"service"`
 	// Error is the reason, as plain text.
 	Error string `json:"error"`
+	// Screenshot is what the game showed at that moment, as a JPEG, if it
+	// could be captured. It is sent separately from the report.
+	Screenshot []byte `json:"-"`
 }
 
 // Report describes one finished run.
@@ -54,6 +60,14 @@ func (r *Report) Fail(service string, err error) {
 	}
 
 	r.Failures = append(r.Failures, Failure{Service: service, Error: CleanError(err.Error())})
+}
+
+// AddScreenshot attaches a JPEG to the failure of service, unless it has one.
+func (r *Report) AddScreenshot(service string, jpeg []byte) {
+	i := slices.IndexFunc(r.Failures, func(f Failure) bool { return f.Service == service })
+	if i >= 0 && r.Failures[i].Screenshot == nil {
+		r.Failures[i].Screenshot = jpeg
+	}
 }
 
 // CleanError makes text fit for storing and showing on one line: control
@@ -93,31 +107,55 @@ func NewClient(baseURL string, nodeID int64, token string) *Client {
 	}
 }
 
-// Send delivers one report.
+// Send delivers one report, and then the screenshots of its failures. The
+// report counts without them: an apiserver older than the bot refuses them.
 func (c *Client) Send(ctx context.Context, report Report) error {
 	body, err := json.Marshal(report)
 	if err != nil {
 		return fmt.Errorf("encoding run report: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url, bytes.NewReader(body))
+	if err := c.send(ctx, http.MethodPost, c.url, "application/json", body); err != nil {
+		return fmt.Errorf("sending run report: %w", err)
+	}
+
+	startedAt := url.QueryEscape(report.StartedAt.Format(time.RFC3339Nano))
+
+	for _, f := range report.Failures {
+		if len(f.Screenshot) == 0 {
+			continue
+		}
+
+		target := fmt.Sprintf("%s/screenshots/%s?started_at=%s", c.url, url.PathEscape(f.Service), startedAt)
+		if err := c.send(ctx, http.MethodPut, target, "image/jpeg", f.Screenshot); err != nil {
+			// the others would most likely fail in the same way
+			return fmt.Errorf("sending the screenshot of %s: %w", f.Service, err)
+		}
+	}
+
+	return nil
+}
+
+// send makes one request that is answered without content.
+func (c *Client) send(ctx context.Context, method, target, contentType string, body []byte) error {
+	req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("building run report request: %w", err)
+		return err
 	}
 
 	req.Header.Set("Authorization", "Bearer "+c.token)
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", contentType)
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("sending run report: %w", err)
+		return err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusNoContent {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 
-		return fmt.Errorf("sending run report: unexpected status %d: %s", resp.StatusCode, bytes.TrimSpace(msg))
+		return fmt.Errorf("unexpected status %d: %s", resp.StatusCode, bytes.TrimSpace(msg))
 	}
 
 	return nil

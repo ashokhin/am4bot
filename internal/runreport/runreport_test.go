@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +30,62 @@ func TestFailKeepsOneCleanReasonPerService(t *testing.T) {
 
 	if got := len([]rune(r.Failures[1].Error)); got != MaxErrorLength {
 		t.Errorf("long reason has %d characters, want %d", got, MaxErrorLength)
+	}
+}
+
+func TestClientSendsScreenshotsAfterTheReport(t *testing.T) {
+	report := Report{StartedAt: time.Date(2026, 1, 31, 23, 59, 55, 123456789, time.UTC)}
+	report.Fail("hubs", errors.New("no hubs"))
+	report.Fail("depart", errors.New("no planes"))
+	report.AddScreenshot("hubs", []byte("first"))
+	report.AddScreenshot("hubs", []byte("second"))
+	report.AddScreenshot("unknown", []byte("x"))
+
+	var got []string
+
+	refused := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if r.Method == http.MethodPost {
+			if strings.Contains(strings.ToLower(string(body)), "screenshot") {
+				t.Errorf("the report itself = %s, want no screenshot in it", body)
+			}
+
+			body = nil
+		} else if refused {
+			http.NotFound(w, r)
+
+			return
+		}
+
+		got = append(got, strings.TrimSpace(r.Method+" "+r.URL.Path+" "+r.URL.Query().Get("started_at")+" "+string(body)))
+
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	client := NewClient(srv.URL, 7, "secret")
+
+	if err := client.Send(context.Background(), report); err != nil {
+		t.Fatalf("Send() error = %v", err)
+	}
+
+	want := []string{
+		"POST /internal/nodes/7/runs",
+		"PUT /internal/nodes/7/runs/screenshots/hubs 2026-01-31T23:59:55.123456789Z first",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("requests = %q, want %q", got, want)
+	}
+
+	// an apiserver older than the bot
+	refused = true
+	if err := client.Send(context.Background(), report); err == nil {
+		t.Error("Send() = nil for a refused screenshot, want an error")
+	}
+
+	if len(got) != 3 {
+		t.Errorf("requests = %q, want the report delivered all the same", got)
 	}
 }
 

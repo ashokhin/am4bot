@@ -129,6 +129,8 @@ export interface NodeRun {
   not_run: string[]
   // Due while the previous run was still going on, so it didn't take place.
   skipped?: boolean
+  // The failed services a screenshot is kept of.
+  screenshots?: string[]
 }
 
 export interface RunsPage {

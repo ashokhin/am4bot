@@ -54,14 +54,23 @@ func TestPruneHistoryDeletesOnlyWhatPolicyAllows(t *testing.T) {
 		($1, now() - interval '40 days', 1, now() - interval '40 days'),
 		($1, now(), 1, now())`, n.ID)
 
-	policy := RetentionPolicy{LoginHistory: 90 * 24 * time.Hour, FinishedOperations: 30 * 24 * time.Hour, Runs: 30 * 24 * time.Hour}
+	// two of the run that stays, one of them old
+	exec(`INSERT INTO node_run_screenshots (run_id, service, image, created_at)
+		SELECT max(id), 'hubs', 'x'::bytea, now() - interval '8 days' FROM node_runs
+		UNION ALL
+		SELECT max(id), 'depart', 'x'::bytea, now() FROM node_runs`)
+
+	policy := RetentionPolicy{
+		LoginHistory: 90 * 24 * time.Hour, FinishedOperations: 30 * 24 * time.Hour, Runs: 30 * 24 * time.Hour,
+		Screenshots: 7 * 24 * time.Hour,
+	}
 
 	res, err := s.PruneHistory(ctx, policy)
 	if err != nil {
 		t.Fatalf("PruneHistory() error = %v", err)
 	}
 
-	want := PruneResult{LoginAttempts: 1, LoginBanEvents: 1, ExpiredLoginBans: 1, FinishedOperations: 2, ExpiredSessions: 1, NodeRuns: 1}
+	want := PruneResult{LoginAttempts: 1, LoginBanEvents: 1, ExpiredLoginBans: 1, FinishedOperations: 2, ExpiredSessions: 1, NodeRuns: 1, Screenshots: 1}
 	if res != want {
 		t.Fatalf("PruneHistory() = %+v, want %+v", res, want)
 	}
@@ -73,6 +82,8 @@ func TestPruneHistoryDeletesOnlyWhatPolicyAllows(t *testing.T) {
 		`SELECT count(*) FROM node_operations`:  3,
 		`SELECT count(*) FROM sessions`:         1,
 		`SELECT count(*) FROM node_runs`:        1,
+
+		`SELECT count(*) FROM node_run_screenshots WHERE service = 'depart'`: 1,
 	}
 	for query, wantCount := range remaining {
 		var n int

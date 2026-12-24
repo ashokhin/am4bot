@@ -265,6 +265,12 @@
       "disabled": "The node is disabled. Enable it and save first.",
       "runFailed": "The run couldn't be requested."
     },
+    "screenshot": {
+      "open": "Screenshot",
+      "title": "The game when it failed: {{service}}",
+      "fullSize": "Open in full size",
+      "loadFailed": "The screenshot couldn't be loaded. It may have been deleted already."
+    },
     "runNow": "Run now",
     "waiting": "Run requested. Its result will appear here in a few minutes."
   },

@@ -15,6 +15,8 @@ import (
 type NodeRun struct {
 	ID int64 `json:"id"`
 	runreport.Report
+	// Screenshots lists the failed services a screenshot is kept of.
+	Screenshots []string `json:"screenshots,omitempty"`
 }
 
 // nodeRunRow is NodeRun as the database holds it.
@@ -25,13 +27,14 @@ type nodeRunRow struct {
 	Failures        json.RawMessage `db:"failures"`
 	NotRun          json.RawMessage `db:"not_run"`
 	Skipped         bool            `db:"skipped"`
+	Screenshots     pq.StringArray  `db:"screenshots"`
 }
 
 // nodeRun decodes the row.
 func (row nodeRunRow) nodeRun() (NodeRun, error) {
 	run := NodeRun{ID: row.ID, Report: runreport.Report{
 		StartedAt: row.StartedAt, DurationSeconds: row.DurationSeconds, Skipped: row.Skipped,
-	}}
+	}, Screenshots: row.Screenshots}
 
 	if err := json.Unmarshal(row.Failures, &run.Failures); err != nil {
 		return NodeRun{}, fmt.Errorf("decoding failures of run %d: %w", row.ID, err)
@@ -73,7 +76,8 @@ func (s *Store) ListNodeRuns(ctx context.Context, nodeID, beforeID int64, limit 
 	var rows []nodeRunRow
 
 	if err := s.db.SelectContext(ctx, &rows, `
-		SELECT id, started_at, duration_seconds, failures, not_run, skipped
+		SELECT id, started_at, duration_seconds, failures, not_run, skipped,
+			ARRAY(SELECT service FROM node_run_screenshots WHERE run_id = node_runs.id ORDER BY service) AS screenshots
 		FROM node_runs
 		WHERE node_id = $1 AND ($2 = 0 OR id < $2)
 		ORDER BY id DESC

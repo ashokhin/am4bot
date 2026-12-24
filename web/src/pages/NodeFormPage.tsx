@@ -328,7 +328,7 @@ export function NodeFormPage() {
           </Button>
         </div>
       </form>
-      {isEdit && <RunHistory key={id} nodeId={Number(id)} loadPage={nodesApi.listRuns} runNow={nodesApi.runNow} />}
+      {isEdit && <RunHistory key={id} nodeId={Number(id)} loadPage={nodesApi.listRuns} screenshotUrl={nodesApi.runScreenshotUrl} runNow={nodesApi.runNow} />}
       <Dialog open={blocker.state === 'blocked'} onOpenChange={(open) => !open && stay()}>
         <DialogContent>
           <DialogHeader>

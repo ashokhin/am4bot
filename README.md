@@ -257,7 +257,8 @@ password: "your_password_here"
 > 10. To get them out of a container:
 > `docker cp <container>:/home/ambot/.cache/am4bot/failures .`
 > They show your game account, so look through them before you share them, for example in
-> an issue.
+> an issue. An `ambot` that belongs to a control plane also sends the screenshot there, for
+> the node's owner and the admin.
 >
 > The first run begins as soon as the bot starts. The metrics endpoint already answers
 > during it, but the bot's own metrics (`up` and `am4_*`) appear when that run ends.

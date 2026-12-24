@@ -148,7 +148,7 @@ func main() {
 		bot.OnRunFinished = func(ctx context.Context, report runreport.Report) {
 			// only the history misses a run: the game doesn't depend on it
 			if err := reports.Send(ctx, report); err != nil {
-				slog.Warn("run not reported to the control plane", "error", err)
+				slog.Warn("run not (fully) reported to the control plane", "error", err)
 			}
 		}
 	}
