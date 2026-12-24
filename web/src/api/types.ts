@@ -211,6 +211,8 @@ export interface Node {
   // an id (so it's reached via the edit form like any configured node).
   // Drives whether the edit form's password field can be left blank.
   has_game_password: boolean
+  // Only in the lists, and missing until the node has reported a run.
+  last_run?: { ended_at: string; ok: boolean; failed: string[] }
 }
 
 // Mirrors internal/config.Config's own fields that a node's extra_config

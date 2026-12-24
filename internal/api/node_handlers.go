@@ -171,6 +171,52 @@ type nodeResponse struct {
 	// edit form's "leave blank to keep the current password" placeholder
 	// would lie on a node that was never actually configured yet.
 	HasGamePassword bool `json:"has_game_password"`
+	// LastRun is only filled in by the lists of nodes, and missing for a node
+	// that hasn't reported a run.
+	LastRun *lastRunResponse `json:"last_run,omitempty"`
+}
+
+// lastRunResponse sums a node's newest run up.
+type lastRunResponse struct {
+	EndedAt time.Time `json:"ended_at"`
+	OK      bool      `json:"ok"`
+	// Failed names the services that failed. A run can also fail without
+	// any, by ending before it got to all of them.
+	Failed []string `json:"failed"`
+}
+
+// addLastRuns fills in LastRun of every node in nodes.
+func (s *Server) addLastRuns(ctx context.Context, nodes []*nodeResponse) error {
+	ids := make([]int64, len(nodes))
+	for i, n := range nodes {
+		ids[i] = n.ID
+	}
+
+	runs, err := s.store.LatestNodeRuns(ctx, ids)
+	if err != nil {
+		return err
+	}
+
+	for _, n := range nodes {
+		run, ok := runs[n.ID]
+		if !ok {
+			continue
+		}
+
+		last := &lastRunResponse{
+			EndedAt: run.StartedAt.Add(time.Duration(run.DurationSeconds * float64(time.Second))),
+			OK:      len(run.Failures) == 0 && len(run.NotRun) == 0,
+			Failed:  make([]string, len(run.Failures)),
+		}
+
+		for i, f := range run.Failures {
+			last.Failed[i] = f.Service
+		}
+
+		n.LastRun = last
+	}
+
+	return nil
 }
 
 func toNodeResponse(n *store.Node) nodeResponse {
@@ -223,8 +269,18 @@ func (s *Server) handleListNodes(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := make([]nodeResponse, len(nodes))
+	withRuns := make([]*nodeResponse, len(nodes))
+
 	for i, n := range nodes {
 		resp[i] = toNodeResponse(&n)
+		withRuns[i] = &resp[i]
+	}
+
+	if err := s.addLastRuns(r.Context(), withRuns); err != nil {
+		slog.Error("listing nodes", "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to list nodes")
+
+		return
 	}
 
 	writeJSON(w, http.StatusOK, resp)

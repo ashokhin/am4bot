@@ -358,7 +358,8 @@ After every run a hosted `ambot` reports it to `POST
 with: when it started, how long it took, which services failed and why, and
 which ones it never got to (a run that hit its timeout, or didn't get past
 signing in). The owner sees the list at the bottom of the node's page, an admin
-on the read-only node page. A report that can't be delivered is only logged; it
+on the read-only node page. Both also see how the newest run went, and how long
+ago, in their lists of nodes. A report that can't be delivered is only logged; it
 never affects the run. Standalone installs report nothing.
 
 A run that was due while the previous one was still going on doesn't take place.

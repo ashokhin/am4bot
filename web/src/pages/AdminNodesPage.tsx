@@ -6,9 +6,11 @@ import { adminApi } from '../api/admin'
 import { ApiError } from '../api/client'
 import type { AdminNodeView, ServerVersion, UpdateStatus } from '../api/types'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { LastRun } from '../components/LastRun'
 import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table'
+import { usePolling } from '../hooks/usePolling'
 
 /** How often to ask how a running update is going. */
 const UPDATE_CHECK_MS = 3000
@@ -80,10 +82,16 @@ export function AdminNodesPage() {
     }
   }
 
-  useEffect(() => {
+  // A failed refresh keeps the list that is already there.
+  const listMissing = loadError && nodes.length === 0
+
+  usePolling(() => {
     adminApi
       .listAllNodes()
-      .then(setNodes)
+      .then((list) => {
+        setNodes(list)
+        setLoadError(false)
+      })
       .catch(() => setLoadError(true))
       .finally(() => setLoading(false))
   }, [])
@@ -106,13 +114,13 @@ export function AdminNodesPage() {
       {update && <UpdateProgress update={update} />}
 
       {loading && <p className="text-muted-foreground">{t('common.loading')}</p>}
-      {loadError && (
+      {listMissing && (
         <p role="alert" className="text-destructive">
           {t('adminNodes.errors.loadFailed')}
         </p>
       )}
 
-      {!loading && !loadError && (
+      {!loading && !listMissing && (
         <Table>
           <TableHeader>
             <TableRow>
@@ -123,6 +131,7 @@ export function AdminNodesPage() {
                   detail page, which shows the full service list. */}
               <TableHead className="hidden sm:table-cell">{t('adminNodes.table.services')}</TableHead>
               <TableHead className="hidden sm:table-cell">{t('adminNodes.table.version')}</TableHead>
+              <TableHead>{t('adminNodes.table.lastRun')}</TableHead>
               <TableHead>{t('adminNodes.table.status')}</TableHead>
             </TableRow>
           </TableHeader>
@@ -144,6 +153,9 @@ export function AdminNodesPage() {
                 </TableCell>
                 <TableCell className="hidden whitespace-nowrap sm:table-cell">
                   <AmbotVersion version={node.ambot_version} serverVersion={serverVersion} />
+                </TableCell>
+                <TableCell>
+                  <LastRun run={node.last_run} />
                 </TableCell>
                 <TableCell>
                   <Badge variant={node.enabled ? 'success' : 'secondary'}>

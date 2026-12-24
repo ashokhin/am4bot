@@ -188,6 +188,37 @@ func TestRunHistory(t *testing.T) {
 		t.Errorf("runs = %v, want only the newest one marked skipped", page)
 	}
 
+	// the skipped run says nothing about how the node is doing
+	for name, list := range map[string][]map[string]any{
+		"owner": users["owner1"].doList(t, http.MethodGet, "/api/nodes"),
+		"admin": admin.doList(t, http.MethodGet, "/api/admin/nodes"),
+	} {
+		seen := 0
+
+		for _, n := range list {
+			last, ok := n["last_run"].(map[string]any)
+			if !ok {
+				continue
+			}
+
+			seen++
+
+			ended, err := time.Parse(time.RFC3339, last["ended_at"].(string))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if n["id"] != float64(id) || last["ok"] != false || last["failed"].([]any)[0] != "hubs" ||
+				!ended.Equal(start.Add(4*time.Minute)) {
+				t.Errorf("%s: node %v has last run %v", name, n["id"], last)
+			}
+		}
+
+		if seen != 1 {
+			t.Errorf("%s: %d nodes have a last run, want one", name, seen)
+		}
+	}
+
 	if resp, _ := users["other1"].do(t, http.MethodGet, path, nil); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("another user's request = %d, want 404", resp.StatusCode)
 	}

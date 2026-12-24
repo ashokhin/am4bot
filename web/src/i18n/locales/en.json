@@ -108,6 +108,7 @@
     "table": {
       "name": "Name",
       "services": "Services",
+      "lastRun": "Last run",
       "status": "Status",
       "actions": "Actions",
       "enabled": "Enabled"
@@ -404,6 +405,7 @@
       "owner": "Owner",
       "name": "Name",
       "services": "Services",
+      "lastRun": "Last run",
       "status": "Status",
       "version": "Bot version"
     },

@@ -625,8 +625,18 @@ func (s *Server) handleListAllNodes(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := make([]adminNodeResponse, len(nodes))
+	withRuns := make([]*nodeResponse, len(nodes))
+
 	for i, n := range nodes {
 		resp[i] = toAdminNodeResponse(&n)
+		withRuns[i] = &resp[i].nodeResponse
+	}
+
+	if err := s.addLastRuns(r.Context(), withRuns); err != nil {
+		slog.Error("listing all nodes", "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to list nodes")
+
+		return
 	}
 
 	writeJSON(w, http.StatusOK, resp)

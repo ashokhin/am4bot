@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/lib/pq"
+
 	"github.com/ashokhin/am4bot/internal/runreport"
 )
 
@@ -23,6 +25,23 @@ type nodeRunRow struct {
 	Failures        json.RawMessage `db:"failures"`
 	NotRun          json.RawMessage `db:"not_run"`
 	Skipped         bool            `db:"skipped"`
+}
+
+// nodeRun decodes the row.
+func (row nodeRunRow) nodeRun() (NodeRun, error) {
+	run := NodeRun{ID: row.ID, Report: runreport.Report{
+		StartedAt: row.StartedAt, DurationSeconds: row.DurationSeconds, Skipped: row.Skipped,
+	}}
+
+	if err := json.Unmarshal(row.Failures, &run.Failures); err != nil {
+		return NodeRun{}, fmt.Errorf("decoding failures of run %d: %w", row.ID, err)
+	}
+
+	if err := json.Unmarshal(row.NotRun, &run.NotRun); err != nil {
+		return NodeRun{}, fmt.Errorf("decoding services not run in run %d: %w", row.ID, err)
+	}
+
+	return run, nil
 }
 
 // RecordNodeRun appends report to nodeID's history.
@@ -66,17 +85,48 @@ func (s *Store) ListNodeRuns(ctx context.Context, nodeID, beforeID int64, limit 
 	runs := make([]NodeRun, len(rows))
 
 	for i, row := range rows {
-		runs[i] = NodeRun{ID: row.ID, Report: runreport.Report{
-			StartedAt: row.StartedAt, DurationSeconds: row.DurationSeconds, Skipped: row.Skipped,
-		}}
-
-		if err := json.Unmarshal(row.Failures, &runs[i].Failures); err != nil {
-			return nil, fmt.Errorf("decoding failures of run %d: %w", row.ID, err)
+		run, err := row.nodeRun()
+		if err != nil {
+			return nil, err
 		}
 
-		if err := json.Unmarshal(row.NotRun, &runs[i].NotRun); err != nil {
-			return nil, fmt.Errorf("decoding services not run in run %d: %w", row.ID, err)
+		runs[i] = run
+	}
+
+	return runs, nil
+}
+
+// LatestNodeRuns returns the newest run of each of the nodes, by node id.
+// Skipped ones don't count, and a node without runs is missing.
+func (s *Store) LatestNodeRuns(ctx context.Context, nodeIDs []int64) (map[int64]NodeRun, error) {
+	var rows []struct {
+		NodeID int64 `db:"node_id"`
+		nodeRunRow
+	}
+
+	if err := s.db.SelectContext(ctx, &rows, `
+		SELECT n.id AS node_id, r.*
+		FROM unnest($1::bigint[]) AS n(id)
+		CROSS JOIN LATERAL (
+			SELECT id, started_at, duration_seconds, failures, not_run, skipped
+			FROM node_runs
+			WHERE node_id = n.id AND NOT skipped
+			ORDER BY id DESC
+			LIMIT 1
+		) r
+	`, pq.Array(nodeIDs)); err != nil {
+		return nil, fmt.Errorf("listing the latest runs: %w", err)
+	}
+
+	runs := make(map[int64]NodeRun, len(rows))
+
+	for _, row := range rows {
+		run, err := row.nodeRun()
+		if err != nil {
+			return nil, err
 		}
+
+		runs[row.NodeID] = run
 	}
 
 	return runs, nil
