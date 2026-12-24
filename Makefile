@@ -60,13 +60,16 @@ test:
 
 # Needs TEST_DATABASE_URL pointing at a scratch Postgres database; see the
 # README's Development section.
+# Only the packages that have integration tests: "test" covers the rest.
+# -p 1 because they all reset the same database.
+test-integration: INTEGRATION_PKGS = $(shell grep -rl --include='*_test.go' '^//go:build integration' ./cmd ./internal | xargs -n1 dirname | sort -u)
 test-integration:
 	@echo ">> running integration tests"
 	@if [ -z "$${TEST_DATABASE_URL}" ]; then \
 		echo "TEST_DATABASE_URL is not set; see the README's Development section"; \
 		exit 1; \
 	fi
-	@go test -tags integration -race -p 1 ./... -count=1
+	go test -tags integration -race -p 1 $(INTEGRATION_PKGS) -count=1
 
 build:
 	@echo ">> building binaries"

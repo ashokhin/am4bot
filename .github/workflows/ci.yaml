@@ -54,10 +54,10 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # -p 1: every package resets the same scratch database's schema, so
-      # packages must not run concurrently against it.
+      # Only the packages with integration tests; the others are covered by
+      # the "Vet and test" job.
       - name: go test (integration)
-        run: go test -tags integration -race -p 1 ./... -count=1
+        run: make test-integration
 
   web:
     name: Web UI

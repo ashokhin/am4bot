@@ -17,7 +17,7 @@ import (
 // users.password_hash. bcrypt's own per-hash random salt means hashing the
 // same password twice yields different output - expected, not a bug.
 func HashPassword(plaintext string) (string, error) {
-	hash, err := bcrypt.GenerateFromPassword([]byte(plaintext), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(plaintext), passwordHashCost)
 	if err != nil {
 		return "", fmt.Errorf("auth: hashing password: %w", err)
 	}
@@ -37,7 +37,7 @@ func VerifyPassword(hash, plaintext string) bool {
 // the same cost HashPassword uses, so comparing against it costs exactly
 // as much CPU time as checking a real account's password.
 var dummyPasswordHash = sync.OnceValue(func() []byte {
-	hash, err := bcrypt.GenerateFromPassword([]byte("am4bot timing-equalization dummy"), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte("am4bot timing-equalization dummy"), passwordHashCost)
 	if err != nil {
 		// GenerateFromPassword only fails for an invalid cost or an
 		// over-long password, neither of which can happen here.

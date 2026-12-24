@@ -440,8 +440,10 @@ TEST_DATABASE_URL='postgres://postgres:test@127.0.0.1:55432/test?sslmode=disable
 docker stop am4bot-testpg
 ```
 
-The target runs with `-p 1`: every package resets the same database, so
-packages must not run in parallel against it.
+The target tests only the packages that have integration tests, and runs
+with `-p 1`: every package resets the same database, so packages must not run
+in parallel against it. The `integration` tag also makes password hashing
+cheap to keep the tests fast, so never ship a binary built with it.
 
 The bot's browser tests drive a headless Chrome against local stand-in
 pages in `internal/bot/testdata/`. They find `google-chrome` or `chromium`
