@@ -50,6 +50,9 @@ var exposedMetrics = []string{
 	"am4_alliance_contributed_per_day",
 	"am4_alliance_flights_total",
 	"am4_alliance_season_money",
+	// The one labeled metric here: one series per service, told apart by
+	// metricSeries.Service.
+	"am4_service_consecutive_failures",
 }
 
 // deltaMetrics is the metrics worth showing as a "how much changed over
@@ -118,8 +121,10 @@ type metricsResponse struct {
 }
 
 type metricSeries struct {
-	Metric    string  `json:"metric"`
-	NodeID    *int64  `json:"node_id,omitempty"`
+	Metric string `json:"metric"`
+	NodeID *int64 `json:"node_id,omitempty"`
+	// Service is set for metrics kept per bot service.
+	Service   string  `json:"service,omitempty"`
 	Value     float64 `json:"value"`
 	Timestamp float64 `json:"timestamp"`
 	// Since is set only on a delta value computed from less history than

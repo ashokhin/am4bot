@@ -44,6 +44,7 @@ type Metrics struct {
 	AllianceMemberContributedPerDay  *prometheus.GaugeVec
 	AllianceMemberContributedSeason  *prometheus.GaugeVec
 	AllianceMemberFlightsTotal       *prometheus.GaugeVec
+	ServiceConsecutiveFailures       *prometheus.GaugeVec
 }
 
 // New initializes and returns a new Metrics instance with all Prometheus metrics defined.
@@ -101,6 +102,20 @@ func New() *Metrics {
 				Name:      "next_scheduled_run_timestamp_seconds",
 				Help:      "Unix timestamp this node's cron schedule says the next run is due.",
 			},
+		),
+
+		// The Up gauge says that a run failed, this one says which part of it
+		// and for how long: 0 after a success, N after N failed runs in a
+		// row. Set by internal/bot/services.go for every configured service
+		// and for "sign_in", the steps before them. It starts over when the
+		// process restarts.
+		ServiceConsecutiveFailures: prometheus.NewGaugeVec(
+			prometheus.GaugeOpts{
+				Namespace: namespace,
+				Name:      "service_consecutive_failures",
+				Help:      "Number of runs in a row in which the service failed, 0 if the last one succeeded.",
+			},
+			[]string{"service"},
 		),
 
 		CompanyRank: prometheus.NewGauge(
@@ -372,5 +387,6 @@ func (m *Metrics) RegisterMetrics(registry *prometheus.Registry) {
 		m.AllianceMemberContributedPerDay,
 		m.AllianceMemberContributedSeason,
 		m.AllianceMemberFlightsTotal,
+		m.ServiceConsecutiveFailures,
 	)
 }

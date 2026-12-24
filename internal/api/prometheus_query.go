@@ -264,7 +264,7 @@ func toMetricSeries(parsed promQueryResponse, metric string) []metricSeries {
 			continue
 		}
 
-		point := metricSeries{Metric: metric, Value: val, Timestamp: ts}
+		point := metricSeries{Metric: metric, Service: r.Metric["service"], Value: val, Timestamp: ts}
 
 		if nodeIDStr, ok := r.Metric["node_id"]; ok {
 			if nodeID, err := strconv.ParseInt(nodeIDStr, 10, 64); err == nil {

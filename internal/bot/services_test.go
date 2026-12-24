@@ -3,10 +3,16 @@ package bot
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/ashokhin/am4bot/internal/config"
+	"github.com/ashokhin/am4bot/internal/metrics"
 )
 
 func TestRunServicesContinuesAfterAFailure(t *testing.T) {
@@ -29,7 +35,7 @@ func TestRunServicesContinuesAfterAFailure(t *testing.T) {
 		"depart":        record("depart", nil),
 	}
 
-	err := runServices(t.Context(), []string{"company_stats", "no_such_service", "hubs", "buy_fuel", "depart"}, services, record("recover", nil))
+	failed, err := runServices(t.Context(), []string{"company_stats", "no_such_service", "hubs", "buy_fuel", "depart"}, services, record("recover", nil))
 
 	want := []string{"company_stats", "recover", "hubs", "recover", "recover", "depart"}
 	if !slices.Equal(calls, want) {
@@ -38,6 +44,11 @@ func TestRunServicesContinuesAfterAFailure(t *testing.T) {
 
 	if !errors.Is(err, errStats) || !errors.Is(err, errHubs) || !strings.Contains(err.Error(), "buy_fuel: panic: unexpected page") {
 		t.Errorf("error = %v, want all three failures", err)
+	}
+
+	wantFailed := map[string]bool{"company_stats": true, "hubs": true, "buy_fuel": true, "depart": false}
+	if !maps.Equal(failed, wantFailed) {
+		t.Errorf("failed = %v, want %v", failed, wantFailed)
 	}
 }
 
@@ -49,7 +60,7 @@ func TestRunServicesReturnsNilWhenAllSucceed(t *testing.T) {
 		return nil
 	}
 
-	if err := runServices(t.Context(), []string{"depart"}, map[string]service{"depart": ok}, recoverPage); err != nil {
+	if _, err := runServices(t.Context(), []string{"depart"}, map[string]service{"depart": ok}, recoverPage); err != nil {
 		t.Errorf("error = %v, want nil", err)
 	}
 }
@@ -91,7 +102,7 @@ func TestRunServicesStopsWhenItCannotGoOn(t *testing.T) {
 				},
 			}
 
-			err := runServices(ctx, []string{"hubs", "depart"}, services, func(context.Context) error {
+			failed, err := runServices(ctx, []string{"hubs", "depart"}, services, func(context.Context) error {
 				recovered = true
 
 				return tt.recoverErr
@@ -99,6 +110,10 @@ func TestRunServicesStopsWhenItCannotGoOn(t *testing.T) {
 
 			if !errors.Is(err, tt.wantErr) || recovered != tt.wantRecover {
 				t.Errorf("error = %v, recovered = %v; want %v, %v", err, recovered, tt.wantErr, tt.wantRecover)
+			}
+
+			if _, ran := failed["depart"]; ran || !failed["hubs"] {
+				t.Errorf("failed = %v, want only hubs", failed)
 			}
 		})
 	}
@@ -114,4 +129,59 @@ func TestSleepOrDoneEndsWithTheContext(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > 10*time.Second {
 		t.Errorf("slept %v after the context ended", elapsed)
 	}
+}
+
+func TestRecordServicesCountsFailuresInARow(t *testing.T) {
+	b := &Bot{
+		Conf:              &config.Config{Services: []string{"hubs", "depart"}},
+		PrometheusMetrics: *metrics.New(),
+	}
+
+	steps := []struct {
+		name     string
+		services []string
+		failed   map[string]bool
+		want     map[string]float64
+	}{
+		{name: "first failure", failed: map[string]bool{"sign_in": false, "hubs": true, "depart": false}, want: map[string]float64{"sign_in": 0, "hubs": 1, "depart": 0}},
+		{name: "second failure", failed: map[string]bool{"hubs": true, "depart": false}, want: map[string]float64{"sign_in": 0, "hubs": 2, "depart": 0}},
+		{name: "services didn't run", failed: map[string]bool{"sign_in": true}, want: map[string]float64{"sign_in": 1, "hubs": 2, "depart": 0}},
+		{name: "success", failed: map[string]bool{"sign_in": false, "hubs": false}, want: map[string]float64{"sign_in": 0, "hubs": 0, "depart": 0}},
+		{name: "removed from the config", services: []string{"depart"}, failed: map[string]bool{"depart": true}, want: map[string]float64{"sign_in": 0, "depart": 1}},
+	}
+
+	for _, step := range steps {
+		if step.services != nil {
+			b.Conf.Services = step.services
+		}
+
+		b.recordServices(step.failed)
+
+		if got := serviceFailureGauges(t, b); !maps.Equal(got, step.want) {
+			t.Fatalf("%s: gauges = %v, want %v", step.name, got, step.want)
+		}
+	}
+}
+
+// serviceFailureGauges collects the metric's current value per service.
+func serviceFailureGauges(t *testing.T, b *Bot) map[string]float64 {
+	t.Helper()
+
+	registry := prometheus.NewRegistry()
+	registry.MustRegister(b.PrometheusMetrics.ServiceConsecutiveFailures)
+
+	families, err := registry.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gauges := make(map[string]float64)
+
+	for _, family := range families {
+		for _, m := range family.GetMetric() {
+			gauges[m.GetLabel()[0].GetValue()] = m.GetGauge().GetValue()
+		}
+	}
+
+	return gauges
 }

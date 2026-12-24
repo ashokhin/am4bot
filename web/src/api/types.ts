@@ -280,6 +280,8 @@ export interface SetUserVPNRegionRequest {
 export interface MetricSeries {
   metric: string
   node_id?: number
+  /** Set for metrics kept per bot service. */
+  service?: string
   value: number
   timestamp: number
   // Set only on a delta computed from less history than the requested

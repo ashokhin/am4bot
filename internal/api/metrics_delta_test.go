@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -160,5 +161,21 @@ func TestParseDeltaPeriodAcceptsShortPeriods(t *testing.T) {
 
 	if _, err := parseDeltaPeriod(httptest.NewRequest(http.MethodGet, "/x?period=99h", nil)); err == nil {
 		t.Fatal("parseDeltaPeriod(99h) = nil error, want an error")
+	}
+}
+
+func TestToMetricSeriesKeepsTheServiceLabel(t *testing.T) {
+	var parsed promQueryResponse
+
+	body := `{"status":"success","data":{"result":[
+		{"metric":{"node_id":"2","service":"hubs"},"value":[1700000000,"3"]},
+		{"metric":{"node_id":"2"},"value":[1700000000,"1"]}]}}`
+	if err := json.Unmarshal([]byte(body), &parsed); err != nil {
+		t.Fatal(err)
+	}
+
+	got := toMetricSeries(parsed, "m")
+	if len(got) != 2 || got[0].Service != "hubs" || got[0].Value != 3 || got[1].Service != "" {
+		t.Errorf("toMetricSeries() = %+v, want the service on the first series only", got)
 	}
 }

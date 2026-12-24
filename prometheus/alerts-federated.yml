@@ -39,6 +39,25 @@ groups:
             advanced to a later trigger. The process may be stuck or have exited without
             restarting.
 
+      # Identical to alerts.yml's own rule.
+      #
+      # One service failing over and over while the rest of the run works, or
+      # "sign_in" when the bot can't get into the game at all. A single
+      # failure is usually a slow page and heals itself on the next run.
+      # The count starts over when the process restarts, which cmd/ambot does
+      # by itself after 5 failed runs in a row.
+      - alert: AmbotServiceFailing
+        expr: am4_service_consecutive_failures >= 3
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service }} keeps failing for {{ $labels.user_uuid }}/{{ $labels.node_id }}"
+          description: >-
+            The {{ $labels.service }} service has failed in {{ $value }} runs in a row. The
+            node's container log has the reason in its "service failed" lines (for sign_in:
+            "navigate failed", "auth failed" or "money check failed").
+
       # Federation-safe stand-in for alerts.yml's AmbotExporterDown: checks
       # whether THIS Prometheus can even reach the internal one's /federate
       # endpoint at all, using the scrape job's own `up` series - which

@@ -17,10 +17,12 @@ type service func(context.Context) error
 // runServices runs the named services in order. One that fails doesn't stop
 // the rest: recoverPage puts the page back into a known state (the failed
 // service may have left a pop-up open) and the next one runs. It stops early
-// only when ctx ends or the page can't be recovered, and returns every
-// failure joined.
-func runServices(ctx context.Context, names []string, services map[string]service, recoverPage func(context.Context) error) error {
+// only when ctx ends or the page can't be recovered. It returns whether each
+// service that ran has failed, and every failure joined.
+func runServices(ctx context.Context, names []string, services map[string]service, recoverPage func(context.Context) error) (map[string]bool, error) {
 	var failures []error
+
+	failed := make(map[string]bool)
 
 	for _, name := range names {
 		run, ok := services[name]
@@ -31,6 +33,9 @@ func runServices(ctx context.Context, names []string, services map[string]servic
 		}
 
 		err := callService(ctx, run)
+		// a service listed twice fails if either of its turns does
+		failed[name] = failed[name] || err != nil
+
 		if err == nil {
 			continue
 		}
@@ -51,7 +56,37 @@ func runServices(ctx context.Context, names []string, services map[string]servic
 		}
 	}
 
-	return errors.Join(failures...)
+	return failed, errors.Join(failures...)
+}
+
+// signInService is the "service" label under which the steps before the first
+// service (starting Chrome, signing in, reading the balance) are counted.
+const signInService = "sign_in"
+
+// recordServices updates the count of consecutive failures of the services
+// that ran, leaving alone those that didn't, and forgets the ones no longer
+// in the config.
+func (b *Bot) recordServices(failed map[string]bool) {
+	if b.serviceFailures == nil {
+		b.serviceFailures = make(map[string]int)
+	}
+
+	for name, hasFailed := range failed {
+		if hasFailed {
+			b.serviceFailures[name]++
+		} else {
+			b.serviceFailures[name] = 0
+		}
+
+		b.PrometheusMetrics.ServiceConsecutiveFailures.WithLabelValues(name).Set(float64(b.serviceFailures[name]))
+	}
+
+	for name := range b.serviceFailures {
+		if name != signInService && !slices.Contains(b.Conf.Services, name) {
+			delete(b.serviceFailures, name)
+			b.PrometheusMetrics.ServiceConsecutiveFailures.DeleteLabelValues(name)
+		}
+	}
 }
 
 // callService runs one service, turning a panic into an error so that a page

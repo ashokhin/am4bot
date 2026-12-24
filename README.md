@@ -250,7 +250,7 @@ password: "your_password_here"
 > All services are executed sequentially in the order they are listed.
 > If one fails (for example, an element didn't appear within 30 seconds), the page is
 > refreshed and the remaining services still run. The run as a whole counts as failed
-> (`up` is `0`).
+> (`up` is `0`), and `am4_service_consecutive_failures` shows which service it was.
 
 ### Configuration hot-reload
 
@@ -383,6 +383,12 @@ am4_market_fuel_price{type="fuel"} 1713
 am4_marketing_company_duration_seconds{type="Airline reputation"} 70886
 am4_marketing_company_duration_seconds{type="Cargo reputation"} 70528
 am4_marketing_company_duration_seconds{type="Eco friendly"} 21092
+# HELP am4_service_consecutive_failures Number of runs in a row in which the service failed, 0 if the last one succeeded.
+# TYPE am4_service_consecutive_failures gauge
+am4_service_consecutive_failures{service="buy_fuel"} 0
+am4_service_consecutive_failures{service="depart"} 0
+am4_service_consecutive_failures{service="hubs"} 2
+am4_service_consecutive_failures{service="sign_in"} 0
 # HELP am4_stats_cargo_transported_total Cargo transported by type.
 # TYPE am4_stats_cargo_transported_total gauge
 am4_stats_cargo_transported_total{type="heavy"} 6.35925e+08

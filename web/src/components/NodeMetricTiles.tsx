@@ -120,6 +120,12 @@ export function NodeMetricTiles({ nodes, series }: { nodes: NodeForTiles[]; seri
     return series.find((s) => s.node_id === nodeId && s.metric === metric)?.value
   }
 
+  function failingServices(nodeId: number): MetricSeries[] {
+    return series
+      .filter((s) => s.node_id === nodeId && s.metric === 'am4_service_consecutive_failures' && s.value > 0)
+      .sort((a, b) => b.value - a.value || (a.service ?? '').localeCompare(b.service ?? ''))
+  }
+
   if (nodes.length === 0) {
     return <p className="text-muted-foreground">{t('metrics.noNodes')}</p>
   }
@@ -128,6 +134,7 @@ export function NodeMetricTiles({ nodes, series }: { nodes: NodeForTiles[]; seri
     <>
       {nodes.map((node) => {
         const up = upByNode.get(node.id)
+        const failing = failingServices(node.id)
 
         return (
           <Card className="node-card" key={node.id}>
@@ -143,6 +150,20 @@ export function NodeMetricTiles({ nodes, series }: { nodes: NodeForTiles[]; seri
               </CardTitle>
             </CardHeader>
             <CardContent>
+              {failing.length > 0 && (
+                <div className="mb-4 text-sm text-destructive" role="status">
+                  {t('metrics.failing.title')}
+                  <ul className="mt-1 list-disc pl-5">
+                    {failing.map((s) => (
+                      <li key={s.service}>
+                        {s.service === 'sign_in' ? t('metrics.failing.signIn') : <code>{s.service}</code>}
+                        {': '}
+                        {t('metrics.failing.runs', { count: Math.round(s.value) })}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
                 {TILE_METRICS.map(({ metric, labelKey, format, valueClassName }) => {
                   const value = valueFor(node.id, metric)

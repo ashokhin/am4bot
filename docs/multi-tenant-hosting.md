@@ -459,8 +459,11 @@ Alertmanager is bundled, so these just show up as firing alerts on its
 own `/alerts` page (`http://localhost:9091/alerts` from the dev stack)
 rather than actually notifying anyone; wire up Alertmanager yourself, or
 federate them into your main Prometheus (below) if it already has one.
-Two rules ship today: `AmbotExporterDown` (a node's container/exporter
-unreachable for 5+ minutes) and `AmbotMissedSchedule` (the node's own
+Three rules cover the nodes: `AmbotExporterDown` (a node's container/exporter
+unreachable for 5+ minutes), `AmbotServiceFailing` (one service, or
+`sign_in`, failed in three or more runs in a row, from
+`am4_service_consecutive_failures{service}`; the *Metrics* page lists such
+services on the node's card) and `AmbotMissedSchedule` (the node's own
 cron schedule says a run was due a while ago and it hasn't happened —
 computed from `am4_next_scheduled_run_timestamp_seconds`, which
 `cmd/ambot` sets via the same cron library that does the actual

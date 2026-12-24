@@ -307,6 +307,12 @@
       "up": "Up",
       "down": "Down"
     },
+    "failing": {
+      "title": "Failing:",
+      "signIn": "Signing in to the game",
+      "runs_one": "{{count}} run",
+      "runs_other": "{{count}} runs in a row"
+    },
     "tiles": {
       "rank": "Company rank",
       "fleetSize": "Fleet size",

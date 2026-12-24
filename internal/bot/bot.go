@@ -30,6 +30,8 @@ type Bot struct {
 	Writer            *io.Writer
 	ProgressChan      chan struct{}
 	HasValidCookies   bool
+	// serviceFailures counts each service's failed runs in a row.
+	serviceFailures map[string]int
 }
 
 // Budget defines the budget allocations for different categories.
@@ -94,6 +96,8 @@ func (b *Bot) Run(ctx context.Context) error {
 
 	taskCtx, cancelChrome, err := newChromeContext(timeoutCtx, b.Conf, b.chromeOpts)
 	if err != nil {
+		b.recordServices(map[string]bool{signInService: true})
+
 		return fmt.Errorf("starting chrome: %w", err)
 	}
 	defer cancelChrome()
@@ -102,27 +106,11 @@ func (b *Bot) Run(ctx context.Context) error {
 	slog.Info("start session")
 	slog.Debug("navigate", "url", b.Conf.Url)
 
-	if err := chromedp.Do(taskCtx,
-		// open URL to initialize session and cookies before authentication
-		chromedp.Navigate(b.Conf.Url),
-	); err != nil {
-		slog.Error("navigate failed", "error", err)
+	signInErr := b.signIn(taskCtx)
+	b.recordServices(map[string]bool{signInService: signInErr != nil})
 
-		return err
-	}
-
-	// perform authentication
-	if err := b.auth(taskCtx); err != nil {
-		slog.Error("auth failed", "error", err)
-
-		return err
-	}
-
-	// perform money check
-	if err := b.money(taskCtx); err != nil {
-		slog.Error("money check failed", "error", err)
-
-		return err
+	if signInErr != nil {
+		return signInErr
 	}
 
 	// service registry — built here because handlers need the `b` receiver
@@ -138,9 +126,10 @@ func (b *Bot) Run(ctx context.Context) error {
 		"depart":         b.depart,
 	}
 
-	servicesErr := runServices(taskCtx, b.Conf.Services, services, func(ctx context.Context) error {
+	failed, servicesErr := runServices(taskCtx, b.Conf.Services, services, func(ctx context.Context) error {
 		return utils.Do(ctx, utils.RefreshPage())
 	})
+	b.recordServices(failed)
 
 	// Chrome's SQLite cookie store flushes via a background timer (~30s after startup).
 	// --no-sandbox (required in Docker) changes Chrome's shutdown path so the cookie store
@@ -173,6 +162,35 @@ func (b *Bot) Run(ctx context.Context) error {
 
 	b.PrometheusMetrics.DurationSeconds.Set(duration.Seconds())
 	b.PrometheusMetrics.LastRunTimestampSeconds.SetToCurrentTime()
+
+	return nil
+}
+
+// signIn opens the game, signs in if the saved session is gone, and reads the
+// account balance the services' budgets are based on.
+func (b *Bot) signIn(taskCtx context.Context) error {
+	if err := chromedp.Do(taskCtx,
+		// open URL to initialize session and cookies before authentication
+		chromedp.Navigate(b.Conf.Url),
+	); err != nil {
+		slog.Error("navigate failed", "error", err)
+
+		return err
+	}
+
+	// perform authentication
+	if err := b.auth(taskCtx); err != nil {
+		slog.Error("auth failed", "error", err)
+
+		return err
+	}
+
+	// perform money check
+	if err := b.money(taskCtx); err != nil {
+		slog.Error("money check failed", "error", err)
+
+		return err
+	}
 
 	return nil
 }
