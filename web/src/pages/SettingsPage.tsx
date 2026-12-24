@@ -18,6 +18,7 @@ import { Input } from '../components/ui/input'
 import { Label } from '../components/ui/label'
 import { PasswordInput } from '../components/ui/password-input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select'
+import { browserName } from '../lib/browser'
 
 const NONE = '__none__'
 
@@ -100,7 +101,9 @@ function SessionsSection() {
             {sessions.map((s) => (
               <li key={s.id} className="flex items-center justify-between gap-3 rounded-md border p-3">
                 <div className="min-w-0">
-                  <p className="text-sm break-words">{s.user_agent || t('sessions.unknownBrowser')}</p>
+                  <p className="text-sm break-words" title={s.user_agent}>
+                    {browserName(s.user_agent) ?? (s.user_agent || t('sessions.unknownBrowser'))}
+                  </p>
                   <p className="text-xs text-muted-foreground">
                     {t('sessions.started', { date: new Date(s.created_at).toLocaleString() })}
                     {s.ip && ` · ${s.ip}`}

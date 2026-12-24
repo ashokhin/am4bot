@@ -377,6 +377,9 @@ try {
   await page.waitForSelector('[data-sonner-toast][data-type=success] >> text=Password changed.')
   assert(true, 'password changed via self-service settings')
 
+  console.log('26a. Settings lists the browser user1 is signed in on, by its usual name')
+  await assertVisible('li:has-text("Chrome, "):has-text("this browser")', 'own session shown as Chrome')
+
   console.log('26b. user1 adds a passkey from Settings (virtual authenticator)')
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('WebAuthn.enable')
