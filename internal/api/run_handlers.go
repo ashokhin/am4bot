@@ -54,6 +54,12 @@ func (s *Server) handleInternalReportRun(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	if s.opts.Notifier != nil {
+		if err := s.opts.Notifier.RunReported(r.Context(), n); err != nil {
+			slog.Error("notifying about a run", "node_id", n.ID, "error", err)
+		}
+	}
+
 	w.WriteHeader(http.StatusNoContent)
 }
 

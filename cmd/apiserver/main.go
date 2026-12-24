@@ -26,8 +26,10 @@ import (
 
 	"github.com/ashokhin/am4bot/internal/api"
 	"github.com/ashokhin/am4bot/internal/auth"
+	"github.com/ashokhin/am4bot/internal/notify"
 	"github.com/ashokhin/am4bot/internal/secrets"
 	"github.com/ashokhin/am4bot/internal/store"
+	"github.com/ashokhin/am4bot/internal/telegram"
 	"github.com/ashokhin/am4bot/internal/webui"
 )
 
@@ -68,6 +70,10 @@ var (
 				Envar("RETENTION_AUDIT_DAYS").Default("365").Int()
 	runsRetentionDays = kingpin.Flag("retention.runs-days", "Days to keep each node's run history. 0 keeps it forever.").
 				Envar("RETENTION_RUNS_DAYS").Default("30").Int()
+	telegramBotToken = kingpin.Flag("telegram.bot-token", "Token of a Telegram bot (from @BotFather) that lets users opt in to notifications about their nodes. Prefer the environment variable so it doesn't appear in `ps`. Empty (the default) turns the feature off.").
+				Envar("TELEGRAM_BOT_TOKEN").Default("").String()
+	telegramAPIURL = kingpin.Flag("telegram.api-url", "Telegram Bot API server, for those who run their own.").
+			Envar("TELEGRAM_API_URL").Default(telegram.DefaultAPIURL).String()
 )
 
 // retentionInterval is how often runRetention prunes old history.
@@ -142,6 +148,14 @@ func run() error {
 		return fmt.Errorf("preparing embedded UI filesystem: %w", err)
 	}
 
+	var notifier *notify.Notifier
+
+	if *telegramBotToken != "" {
+		notifier = notify.New(st, telegram.NewClient(*telegramAPIURL, *telegramBotToken), nodePageURL(*publicOrigin, *webRoutePrefix))
+
+		go notifier.Run(ctx)
+	}
+
 	publicHandler, internalHandler, err := api.NewServer(st, tokens, encryptor, uiFS, api.ServerOptions{
 		CookieSecure:             *cookieSecure,
 		OrchestratorToken:        *orchestratorToken,
@@ -151,6 +165,7 @@ func run() error {
 		RoutePrefix:              *webRoutePrefix,
 		TrustedProxies:           trustedProxyNets,
 		PublicOrigin:             *publicOrigin,
+		Notifier:                 notifier,
 	})
 	if err != nil {
 		return fmt.Errorf("building server: %w", err)
@@ -288,6 +303,18 @@ func validateRoutePrefix(prefix string) error {
 	}
 
 	return nil
+}
+
+// nodePageURL returns a function giving the address of a node's page, or an
+// empty one when the deployment's own origin isn't configured.
+func nodePageURL(origin, routePrefix string) func(nodeID int64) string {
+	return func(nodeID int64) string {
+		if origin == "" {
+			return ""
+		}
+
+		return fmt.Sprintf("%s%s/nodes/%d", strings.TrimSuffix(origin, "/"), routePrefix, nodeID)
+	}
 }
 
 // parseTrustedProxies parses --web.trusted-proxies: a comma-separated list

@@ -172,6 +172,10 @@ services:
       # unchanged. See docs/multi-tenant-hosting.md's --web.public-origin
       # section.
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
+      # Token of a Telegram bot (from @BotFather) that lets users opt in to
+      # notifications about their nodes. Empty turns the feature off. See
+      # docs/multi-tenant-hosting.md's "Telegram notifications" section.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       # No COOKIE_SECURE override here - apiserver's own default is
       # Secure=true (HTTPS-only cookies), which is what you want once
       # there's a real reverse proxy terminating TLS in front of

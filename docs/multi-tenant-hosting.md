@@ -356,6 +356,33 @@ never affects the run. Standalone installs report nothing.
 
 Runs are kept for `--retention.runs-days`.
 
+### Telegram notifications
+
+Optional twice over: the deployment has to have a bot, and each user has to
+connect their own Telegram. Nobody is notified, or asked for a contact, without
+that.
+
+To offer it, create a bot by writing `/newbot` to
+[@BotFather](https://t.me/BotFather) and give apiserver the token as
+`TELEGRAM_BOT_TOKEN`. The bot must not have a webhook or another program
+reading its messages. A "Telegram notifications" card then appears in every
+user's Settings: it hands out a one-time link, and pressing Start in the chat it
+opens completes the connection. Disconnecting works from the same card, by
+sending `/stop`, or by blocking the bot.
+
+The owner of a node gets a message when:
+
+- a service failed 3 runs in a row;
+- the bot couldn't sign in to the game 2 runs in a row (one failure is usually
+  a slow page);
+- either of them works again.
+
+This is worked out from the [run history](#run-history), so a node that doesn't
+run at all sends nothing: watch for that in Prometheus. With `PUBLIC_ORIGIN`
+set, the message links to the node's page. Messages contain the node's name and
+the error text, never any credentials. apiserver connects to Telegram itself
+(through `HTTPS_PROXY`, if set); nothing has to be reachable from outside.
+
 ### Updating the ambot image
 
 Publishing a new `ambot` image does **not** update nodes that are already
@@ -604,6 +631,8 @@ still point at bare `/healthz`/`/readyz`, not the prefixed path.
 | `--retention.login-history-days` | `RETENTION_LOGIN_HISTORY_DAYS` | | `90` | Days to keep sign-in history (login attempts, past bans) shown on the admin's user page. Checked hourly; `0` keeps it forever. Expired bans and sessions are always deleted. |
 | `--retention.operations-days` | `RETENTION_OPERATIONS_DAYS` | | `30` | Days to keep finished (succeeded or failed) node operations. Pending and running ones are the orchestrator's queue and are never deleted. `0` keeps them forever. |
 | `--retention.audit-days` | `RETENTION_AUDIT_DAYS` | | `365` | Days to keep the audit log (every change made through the API: who, what, on what, from which IP), shown on the admin's Audit log page. `0` keeps it forever. |
+| `--telegram.bot-token` | `TELEGRAM_BOT_TOKEN` | | *(empty)* | Token of the Telegram bot users can opt in to notifications from, see [Telegram notifications](#telegram-notifications). Empty turns the feature off. |
+| `--telegram.api-url` | `TELEGRAM_API_URL` | | `https://api.telegram.org` | Bot API server, for those who run their own. |
 | `--retention.runs-days` | `RETENTION_RUNS_DAYS` | | `30` | Days to keep each node's run history. `0` keeps it forever. |
 
 ### `orchestrator`

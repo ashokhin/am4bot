@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/ashokhin/am4bot/internal/runreport"
+	"github.com/ashokhin/am4bot/internal/secrets"
+	"github.com/ashokhin/am4bot/internal/store"
 )
 
 // postRun reports a run as the node's container does.
@@ -40,6 +42,52 @@ func postRun(t *testing.T, baseURL string, nodeID int64, token string, body any)
 	return resp.StatusCode
 }
 
+// mustSignInNewUser creates an ordinary user through admin's session and returns
+// a client signed in as them, past the forced password change.
+func mustSignInNewUser(t *testing.T, baseURL string, admin *client, login string) *client {
+	t.Helper()
+
+	admin.do(t, http.MethodPost, "/api/admin/users", map[string]any{"login": login, "password": "userpass1234"})
+
+	c := &client{base: baseURL, jar: map[string]string{}}
+	loginUser(t, c, login, "userpass1234")
+
+	if resp, body := c.do(t, http.MethodPut, "/api/me/password", map[string]any{
+		"current_password": "userpass1234", "new_password": "userpass5678",
+	}); resp.StatusCode >= 300 {
+		t.Fatalf("changing password: %d %v", resp.StatusCode, body)
+	}
+
+	return c
+}
+
+// mustGiveFirstNodeToken sets the config token of login's first node, as
+// provisioning does, and returns the node's id.
+func mustGiveFirstNodeToken(t *testing.T, st *store.Store, enc *secrets.Encryptor, login, token string) int64 {
+	t.Helper()
+
+	owner, err := st.GetUserByLogin(context.Background(), login)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	nodes, err := st.ListNodesByUser(context.Background(), owner.ID)
+	if err != nil || len(nodes) == 0 {
+		t.Fatalf("%s's nodes = %v, %v; want the default ones", login, nodes, err)
+	}
+
+	tokenEnc, err := enc.Encrypt(token)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := st.SetNodeConfigToken(context.Background(), nodes[0].ID, tokenEnc); err != nil {
+		t.Fatal(err)
+	}
+
+	return nodes[0].ID
+}
+
 func TestRunHistory(t *testing.T) {
 	srv, admin, st, enc := testServerWithDeps(t)
 	node := mustCreateNodeWithToken(t, st, enc, "node-token")
@@ -48,41 +96,12 @@ func TestRunHistory(t *testing.T) {
 	loginUser(t, admin, "admin1", "adminpass123")
 
 	// two ordinary users: the node's owner and somebody else
-	users := map[string]*client{}
-	for _, login := range []string{"owner1", "other1"} {
-		admin.do(t, http.MethodPost, "/api/admin/users", map[string]any{"login": login, "password": "userpass1234"})
-
-		c := &client{base: srv.URL, jar: map[string]string{}}
-		loginUser(t, c, login, "userpass1234")
-
-		if resp, body := c.do(t, http.MethodPut, "/api/me/password", map[string]any{
-			"current_password": "userpass1234", "new_password": "userpass5678",
-		}); resp.StatusCode >= 300 {
-			t.Fatalf("changing password: %d %v", resp.StatusCode, body)
-		}
-
-		users[login] = c
+	users := map[string]*client{
+		"owner1": mustSignInNewUser(t, srv.URL, admin, "owner1"),
+		"other1": mustSignInNewUser(t, srv.URL, admin, "other1"),
 	}
 
-	owner, err := st.GetUserByLogin(context.Background(), "owner1")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	nodes, err := st.ListNodesByUser(context.Background(), owner.ID)
-	if err != nil || len(nodes) == 0 {
-		t.Fatalf("owner's nodes = %v, %v; want the default ones", nodes, err)
-	}
-
-	tokenEnc, err := enc.Encrypt("owner-node-token")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	id := nodes[0].ID
-	if err := st.SetNodeConfigToken(context.Background(), id, tokenEnc); err != nil {
-		t.Fatal(err)
-	}
+	id := mustGiveFirstNodeToken(t, st, enc, "owner1", "owner-node-token")
 
 	start := time.Now().UTC().Truncate(time.Second)
 	good := runreport.Report{StartedAt: start, DurationSeconds: 61.5}

@@ -10,6 +10,7 @@ import { vpnRegionsApi } from '../api/vpnRegions'
 import type { LoginActivityEntry, Passkey, VPNRegion } from '../api/types'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { LoginActivityTable } from '../components/LoginActivityTable'
+import { TelegramSection } from '../components/TelegramSection'
 import { Button } from '../components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 import { Input } from '../components/ui/input'
@@ -39,6 +40,8 @@ export function SettingsPage() {
       <PasskeysSection />
 
       {!user?.is_admin && <VPNRegionSection />}
+
+      {!user?.is_admin && <TelegramSection />}
 
       <LoginActivitySection />
     </div>

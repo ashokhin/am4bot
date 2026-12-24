@@ -58,6 +58,14 @@ func testServerWithDeps(t *testing.T) (*httptest.Server, *client, *store.Store, 
 func testServerWithOptions(t *testing.T, adjust func(*ServerOptions)) (*httptest.Server, *client, *store.Store, *secrets.Encryptor) {
 	t.Helper()
 
+	return testServerWithStoreOptions(t, func(_ *store.Store, opts *ServerOptions) { adjust(opts) })
+}
+
+// testServerWithStoreOptions is testServerWithOptions for options that need
+// the test's own store, such as Notifier.
+func testServerWithStoreOptions(t *testing.T, adjust func(*store.Store, *ServerOptions)) (*httptest.Server, *client, *store.Store, *secrets.Encryptor) {
+	t.Helper()
+
 	dsn := storetest.FreshDSN(t)
 
 	st, err := store.Open(context.Background(), dsn)
@@ -103,7 +111,7 @@ func testServerWithOptions(t *testing.T, adjust func(*ServerOptions)) (*httptest
 		PrometheusPortRangeStart: 9200,
 		PrometheusPortRangeEnd:   9299,
 	}
-	adjust(&opts)
+	adjust(st, &opts)
 
 	publicHandler, internalHandler, err := NewServer(st, tokens, enc, uiFS, opts)
 	if err != nil {

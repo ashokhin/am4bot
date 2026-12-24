@@ -251,6 +251,19 @@
       "loadFailed": "Failed to load the run history."
     }
   },
+  "telegram": {
+    "title": "Telegram notifications",
+    "description": "Optional: a message when one of your nodes keeps failing or can't sign in to the game, and when it works again.",
+    "connect": "Connect Telegram",
+    "open": "Open Telegram",
+    "pressStart": "Press Start in the chat that opens. The link works for 15 minutes.",
+    "connected": "Connected.",
+    "disconnect": "Disconnect",
+    "errors": {
+      "unreachable": "Telegram can't be reached right now, try again later.",
+      "failed": "That didn't work, try again."
+    }
+  },
   "forceChangePassword": {
     "title": "Change your password",
     "intro": "Your current password was set for you and needs to be changed before you can continue.",
@@ -486,7 +499,9 @@
       "set_vpn_provider_credentials": "Changed VPN provider account",
       "unlock_user": "Unlocked sign-in",
       "update_all_nodes": "Updated all nodes",
-      "update_node": "Updated node"
+      "update_node": "Updated node",
+      "connect_telegram": "Asked to connect Telegram",
+      "disconnect_telegram": "Disconnected Telegram"
     }
   }
 }

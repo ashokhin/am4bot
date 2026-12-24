@@ -16,6 +16,7 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 
 	"github.com/ashokhin/am4bot/internal/auth"
+	"github.com/ashokhin/am4bot/internal/notify"
 	"github.com/ashokhin/am4bot/internal/secrets"
 	"github.com/ashokhin/am4bot/internal/store"
 )
@@ -91,6 +92,8 @@ type ServerOptions struct {
 	// credential to the wrong RP ID). Empty disables passkey endpoints
 	// entirely rather than guessing - see newWebAuthn.
 	PublicOrigin string
+	// Notifier sends Telegram notifications; nil turns the feature off.
+	Notifier *notify.Notifier
 }
 
 // NewServer builds a Server and its two http.Handlers - see
@@ -202,6 +205,11 @@ func NewServer(st *store.Store, tokens *auth.TokenManager, enc *secrets.Encrypto
 	// their nodes - see vpn_handlers.go's doc comment. Not for admins --
 	// they have no nodes to apply a region to.
 	publicMux.HandleFunc("PUT /api/me/vpn-region", s.requireNonAdminUser(s.handleSetMyVPNRegion))
+
+	// Opt-in Telegram notifications about the caller's own nodes.
+	publicMux.HandleFunc("GET /api/me/telegram", s.requireNonAdminUser(s.handleGetTelegram))
+	publicMux.HandleFunc("POST /api/me/telegram/link", s.requireNonAdminUser(s.handleLinkTelegram))
+	publicMux.HandleFunc("DELETE /api/me/telegram", s.requireNonAdminUser(s.handleUnlinkTelegram))
 
 	// Metrics: any signed-in non-admin user sees only their own nodes'
 	// metrics (a hard server-side user_uuid filter, never client-supplied

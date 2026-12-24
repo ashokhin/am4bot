@@ -135,6 +135,12 @@ export interface RunsPage {
   next_before: number
 }
 
+export interface TelegramStatus {
+  // False when this deployment has no Telegram bot.
+  available: boolean
+  linked: boolean
+}
+
 export interface ApiErrorBody {
   error: string
 }
