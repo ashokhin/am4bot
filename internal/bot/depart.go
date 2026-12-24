@@ -26,11 +26,9 @@ func (b *Bot) depart(ctx context.Context) error {
 
 		slog.Info("depart available aircraft", "ready to depart", aircraftReadyForDepart, "depart retries", maxRetries)
 
-		// DoClickElement's chromedp.Click waits for the button with no
-		// timeout of its own - if it's ever not there (a slow-rendering
-		// popup, an unexpected page state), that wait doesn't end on its
-		// own and eats the whole run's timeout instead of just this one
-		// service failing fast. Check first, with a short bound.
+		// If the button isn't there (a slow-rendering popup, an unexpected
+		// page state), DoClickElement would wait its full step timeout for
+		// it on every iteration. Check first, with a shorter bound.
 		if !utils.IsElementVisible(ctx, model.BUTTON_FI_DEPART_ALL) {
 			slog.Warn("depart: \"Depart All\" button not visible, stopping this iteration", "ready to depart", aircraftReadyForDepart)
 
@@ -83,7 +81,7 @@ func (b *Bot) depart(ctx context.Context) error {
 // clicking that inert button every iteration until the whole run timed out.
 func (b *Bot) getReadyForDepart(ctx context.Context) int {
 	// AtLeast(0): an empty landed list is a valid state, not an error.
-	landedRows, err := chromedp.Run(ctx, chromedp.Nodes(chromedp.CSSAll(model.LIST_FI_LANDED), chromedp.AtLeast(0)))
+	landedRows, err := utils.Run(ctx, chromedp.Nodes(chromedp.CSSAll(model.LIST_FI_LANDED), chromedp.AtLeast(0)))
 	if err != nil {
 		slog.Debug("the landed aircraft list not found, assuming 0 ready for depart", "error", err)
 

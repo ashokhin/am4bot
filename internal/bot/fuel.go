@@ -28,7 +28,10 @@ func (b *Bot) fuel(ctx context.Context) error {
 	}
 
 	// open fuel window
-	utils.DoClickElement(ctx, model.BUTTON_MAIN_FUEL)
+	if err := utils.DoClickElement(ctx, model.BUTTON_MAIN_FUEL); err != nil {
+		return fmt.Errorf("fuel: open fuel window: %w", err)
+	}
+
 	defer utils.DoClickElement(ctx, model.BUTTON_COMMON_CLOSE_POPUP)
 
 	// iterate over fuel types
@@ -57,13 +60,17 @@ func (b *Bot) fuel(ctx context.Context) error {
 	return nil
 }
 
-// selectFuelTab clicks the appropriate fuel type tab.
-func (b *Bot) selectFuelTab(ctx context.Context, fuelType string) {
+// selectFuelTab clicks the appropriate fuel type tab. Its error matters: both
+// tabs share the same price and amount elements, so carrying on would read and
+// buy the other fuel type.
+func (b *Bot) selectFuelTab(ctx context.Context, fuelType string) error {
 	switch fuelType {
 	case "fuel":
-		utils.DoClickElement(ctx, model.BUTTON_COMMON_TAB1)
+		return utils.DoClickElement(ctx, model.BUTTON_COMMON_TAB1)
 	case "co2":
-		utils.DoClickElement(ctx, model.BUTTON_COMMON_TAB2)
+		return utils.DoClickElement(ctx, model.BUTTON_COMMON_TAB2)
+	default:
+		return fmt.Errorf("unknown fuel type %q", fuelType)
 	}
 }
 
@@ -71,10 +78,12 @@ func (b *Bot) selectFuelTab(ctx context.Context, fuelType string) {
 func (b *Bot) checkFuelType(ctx context.Context, fuelStruct *model.Fuel) error {
 	slog.Debug("check fuel type", "type", fuelStruct.FuelType)
 
-	b.selectFuelTab(ctx, fuelStruct.FuelType)
+	if err := b.selectFuelTab(ctx, fuelStruct.FuelType); err != nil {
+		return fmt.Errorf("select %s tab: %w", fuelStruct.FuelType, err)
+	}
 
 	// retrieve fuel information
-	if err := chromedp.Do(ctx,
+	if err := utils.Do(ctx,
 		utils.GetFloatFromElement(model.TEXT_FUEL_FUEL_PRICE, &fuelStruct.Price),
 		utils.GetFloatFromElement(model.TEXT_FUEL_FUEL_HOLDING, &fuelStruct.Holding),
 		utils.GetFloatFromElement(model.TEXT_FUEL_FUEL_CAPACITY, &fuelStruct.Capacity),
@@ -141,7 +150,7 @@ func (b *Bot) buyFuelType(ctx context.Context, fuelStruct *model.Fuel) error {
 	slog.Debug("buying fuel", "type", fuelStruct.FuelType, "amount", fuelNeedAmountString, "price", int(amountPrice))
 
 	// perform buy fuel action
-	if err := chromedp.Do(ctx,
+	if err := utils.Do(ctx,
 		chromedp.SendKeys(chromedp.CSS(model.TEXT_FIELD_FUEL_AMOUNT), fuelNeedAmountString),
 		utils.ClickElement(model.BUTTON_FUEL_BUY),
 	); err != nil {

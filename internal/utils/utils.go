@@ -85,7 +85,7 @@ func RefreshPage() chromedp.Action[chromedp.Void] {
 		chromedp.Reload(),
 		chromedp.WaitNotVisible(chromedp.CSS(model.OVERLAY_LOADING)),
 		// wait for ending the animation after refresh
-		chromedp.Sleep(2),
+		chromedp.Sleep(2*time.Second),
 	)
 }
 
@@ -205,7 +205,7 @@ func ClickElement(sel string) chromedp.Action[chromedp.Void] {
 func DoClickElement(ctx context.Context, sel string) error {
 	slog.Debug("click element", "element", sel)
 
-	if err := chromedp.Do(ctx,
+	if err := Do(ctx,
 		chromedp.Click(chromedp.CSS(sel)),
 		chromedp.Sleep(2*time.Second),
 	); err != nil {

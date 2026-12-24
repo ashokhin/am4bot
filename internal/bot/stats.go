@@ -37,7 +37,7 @@ func (b *Bot) companyStats(ctx context.Context) error {
 	slog.Info("check company stats")
 	slog.Debug("open pop-up window", "window", "overview")
 
-	if err := chromedp.Do(ctx,
+	if err := utils.Do(ctx,
 		chromedp.Click(chromedp.CSS(model.BUTTON_FI_OVERVIEW)),
 		chromedp.WaitReady(chromedp.CSS(model.TEXT_OVERVIEW_AIRLINE_REPUTATION)),
 		utils.GetFloatFromElement(model.TEXT_OVERVIEW_AIRLINE_REPUTATION, &airlineReputation),
@@ -116,7 +116,7 @@ func (b *Bot) allianceStats(ctx context.Context) error {
 	// collect and set Prometheus metrics for personal alliance overview stats (total contributed, contributed per day, flights, season money)
 	slog.Debug("open pop-up window", "window", "alliance_overview")
 
-	if err := chromedp.Do(ctx,
+	if err := utils.Do(ctx,
 		chromedp.Click(chromedp.CSS(model.BUTTON_ALLIANCE_INFO)),
 	); err != nil {
 		slog.Debug("error in Bot.allianceStats", "error", err)
@@ -132,7 +132,7 @@ func (b *Bot) allianceStats(ctx context.Context) error {
 		return nil
 	}
 
-	if err := chromedp.Do(ctx,
+	if err := utils.Do(ctx,
 		utils.GetFloatFromElement(model.TEXT_ALLIANCE_CONTRIBUTED_TOTAL, &contributedTotal),
 		utils.GetFloatFromElement(model.TEXT_ALLIANCE_CONTRIBUTED_PER_DAY, &contributedPerDay),
 		utils.GetFloatFromElement(model.TEXT_ALLIANCE_FLIGHTS, &allianceFlights),
@@ -191,7 +191,7 @@ func (b *Bot) allianceStatsByID(ctx context.Context, allianceID string) (map[str
 
 // wholeAllianceStats collects statistics about all alliance members
 func (b *Bot) wholeAllianceStats(ctx context.Context, allianceID string) (map[string]model.AllianceMember, error) {
-	allianceName, err := chromedp.Run(ctx, chromedp.Text(chromedp.CSS(model.TEXT_ALLIANCE_PG_DETAIL_NAME)))
+	allianceName, err := utils.Run(ctx, chromedp.Text(chromedp.CSS(model.TEXT_ALLIANCE_PG_DETAIL_NAME)))
 	if err != nil {
 		return nil, fmt.Errorf("wholeAllianceStats %s: get alliance name: %w", allianceID, err)
 	}
@@ -201,7 +201,7 @@ func (b *Bot) wholeAllianceStats(ctx context.Context, allianceID string) (map[st
 	slog.Debug("get list of all alliance members", "allianceID", allianceID, "allianceName", allianceName)
 
 	// get list of all alliance members
-	allianceMembersElemList, err := chromedp.Run(ctx, chromedp.Nodes(chromedp.CSSAll(model.LIST_ALLIANCE_MEMBERS)))
+	allianceMembersElemList, err := utils.Run(ctx, chromedp.Nodes(chromedp.CSSAll(model.LIST_ALLIANCE_MEMBERS)))
 	if err != nil {
 		return nil, fmt.Errorf("wholeAllianceStats %s: get members list: %w", allianceID, err)
 	}
@@ -221,9 +221,9 @@ func (b *Bot) wholeAllianceStats(ctx context.Context, allianceID string) (map[st
 
 		slog.Debug("member id", "id", uid)
 
-		allianceMember.Name, err = chromedp.Run(ctx, chromedp.Text(chromedp.CSS(model.TEXT_ALLIANCE_MEMBER_NAME), chromedp.FromNode(memberElem)))
+		allianceMember.Name, err = utils.Run(ctx, chromedp.Text(chromedp.CSS(model.TEXT_ALLIANCE_MEMBER_NAME), chromedp.FromNode(memberElem)))
 		if err == nil {
-			err = chromedp.Do(ctx,
+			err = utils.Do(ctx,
 				utils.GetFloatFromChildElement(model.TEXT_ALLIANCE_MEMBER_CONTRIBUTED_TOTAL, &allianceMember.ContributedTotal, memberElem),
 				utils.GetFloatFromChildElement(model.TEXT_ALLIANCE_MEMBER_CONTRIBUTED_PER_DAY, &allianceMember.ContributedPerDay, memberElem),
 				utils.GetIntFromChildElement(model.TEXT_ALLIANCE_MEMBER_FLIGHTS, &allianceMember.FlightsTotal, memberElem),
@@ -237,7 +237,7 @@ func (b *Bot) wholeAllianceStats(ctx context.Context, allianceID string) (map[st
 
 		// collect share price separately
 		// bc. it could be the "N/A" string
-		if err = chromedp.Do(ctx,
+		if err = utils.Do(ctx,
 			utils.GetFloatFromChildElement(model.TEXT_ALLIANCE_MEMBER_SHARE_PRICE, &allianceMember.SharePrice, memberElem),
 		); err != nil {
 			slog.Debug("error in Bot.wholeAllianceStats > get member share price", "allianceMember.Name", allianceMember.Name, "error", err)

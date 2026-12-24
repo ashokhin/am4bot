@@ -248,6 +248,9 @@ password: "your_password_here"
 >
 > Note that the order of services in the configuration matters.
 > All services are executed sequentially in the order they are listed.
+> If one fails (for example, an element didn't appear within 30 seconds), the page is
+> refreshed and the remaining services still run. The run as a whole counts as failed
+> (`up` is `0`).
 
 ### Configuration hot-reload
 

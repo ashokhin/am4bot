@@ -41,10 +41,13 @@ func (b *Bot) marketingCompanies(ctx context.Context) error {
 	}
 
 	// open finance pop-up
-	utils.DoClickElement(ctx, model.BUTTON_MAIN_FINANCE)
+	if err := utils.DoClickElement(ctx, model.BUTTON_MAIN_FINANCE); err != nil {
+		return fmt.Errorf("marketingCompanies: open finance window: %w", err)
+	}
+
 	defer utils.DoClickElement(ctx, model.BUTTON_COMMON_CLOSE_POPUP)
 	// open the "+ New campaign" section
-	if err := chromedp.Do(ctx,
+	if err := utils.Do(ctx,
 		utils.ClickElement(model.BUTTON_COMMON_TAB2),
 		utils.ClickElement(model.BUTTON_FINANCE_MARKETING_NEW_COMPANY),
 	); err != nil {
@@ -98,7 +101,7 @@ func (b *Bot) checkMarketingCompanyStatus(ctx context.Context, mc *model.Marketi
 	slog.Debug("Check marketing company by the 'class' attribute", "company", mc.Name)
 
 	// search marketingCompany element attributes
-	marketingCompanyElemAttributes, err := chromedp.Run(ctx, chromedp.Attributes(chromedp.CSS(mc.CompanyRow)))
+	marketingCompanyElemAttributes, err := utils.Run(ctx, chromedp.Attributes(chromedp.CSS(mc.CompanyRow)))
 	if err != nil {
 		return fmt.Errorf("checkMarketingCompanyStatus %s: %w", mc.Name, err)
 	}
@@ -123,7 +126,7 @@ func (b *Bot) checkMarketingCompanyStatus(ctx context.Context, mc *model.Marketi
 func (b *Bot) activateMarketingCompany(ctx context.Context, mc *model.MarketingCompany) error {
 	slog.Debug("activate marketing company", "company", mc.Name)
 
-	if err := chromedp.Do(ctx,
+	if err := utils.Do(ctx,
 		utils.ClickElement(model.BUTTON_COMMON_TAB2),
 		utils.ClickElement(model.BUTTON_FINANCE_MARKETING_NEW_COMPANY),
 		utils.ClickElement(mc.CompanyRow),
@@ -136,13 +139,13 @@ func (b *Bot) activateMarketingCompany(ctx context.Context, mc *model.MarketingC
 	switch mc.Name {
 	// in case of "Eco friendly" marketing company we skip "select option" actions
 	case "Eco friendly":
-		if err := chromedp.Do(ctx,
+		if err := utils.Do(ctx,
 			utils.GetFloatFromElement(mc.CompanyCost, &marketingCompanyCost),
 		); err != nil {
 			return fmt.Errorf("activateMarketingCompany %s: get company cost: %w", mc.Name, err)
 		}
 	default:
-		if err := chromedp.Do(ctx,
+		if err := utils.Do(ctx,
 			chromedp.SetValue(chromedp.CSS(model.SELECT_FINANCE_MARKETING_COMPANY_DURATION), mc.CompanyOptionValue),
 			utils.GetFloatFromElement(mc.CompanyCost, &marketingCompanyCost),
 		); err != nil {
@@ -160,7 +163,7 @@ func (b *Bot) activateMarketingCompany(ctx context.Context, mc *model.MarketingC
 	}
 
 	// buy marketing company
-	if err := chromedp.Do(ctx,
+	if err := utils.Do(ctx,
 		utils.ClickElement(mc.CompanyButton),
 	); err != nil {
 		return fmt.Errorf("activateMarketingCompany %s: buy company: %w", mc.Name, err)
@@ -187,17 +190,17 @@ func (b *Bot) collectMarketingCompanyDuration(ctx context.Context, mc *model.Mar
 	var durationStr string
 
 	// find marketing companies array
-	if err := chromedp.Do(ctx, utils.ClickElement(model.BUTTON_COMMON_TAB2)); err != nil {
+	if err := utils.Do(ctx, utils.ClickElement(model.BUTTON_COMMON_TAB2)); err != nil {
 		return fmt.Errorf("collectMarketingCompanyDuration: open tab: %w", err)
 	}
 
-	marketingCompaniesList, err := chromedp.Run(ctx, chromedp.Nodes(chromedp.CSSAll(model.LIST_FINANCE_MARKETING_COMPANIES)))
+	marketingCompaniesList, err := utils.Run(ctx, chromedp.Nodes(chromedp.CSSAll(model.LIST_FINANCE_MARKETING_COMPANIES)))
 	if err != nil {
 		return fmt.Errorf("collectMarketingCompanyDuration: get companies list: %w", err)
 	}
 	// get marketing company duration string
 	for _, companyElem := range marketingCompaniesList {
-		companyName, err := chromedp.Run(ctx, chromedp.Text(chromedp.CSS(model.TEXT_MARKETING_COMPANY_NAME), chromedp.FromNode(companyElem)))
+		companyName, err := utils.Run(ctx, chromedp.Text(chromedp.CSS(model.TEXT_MARKETING_COMPANY_NAME), chromedp.FromNode(companyElem)))
 		if err != nil {
 			return fmt.Errorf("collectMarketingCompanyDuration: get company name: %w", err)
 		}
@@ -211,7 +214,7 @@ func (b *Bot) collectMarketingCompanyDuration(ctx context.Context, mc *model.Mar
 
 			// add several attempts to get duration string due to possible UI updates
 			for i := 0; i < 5; i++ {
-				durationStr, err = chromedp.Run(ctx, chromedp.Text(chromedp.CSS(model.TEXT_MARKETING_COMPANY_DURATION), chromedp.FromNode(companyElem)))
+				durationStr, err = utils.Run(ctx, chromedp.Text(chromedp.CSS(model.TEXT_MARKETING_COMPANY_DURATION), chromedp.FromNode(companyElem)))
 				if err != nil {
 					return fmt.Errorf("collectMarketingCompanyDuration %s: get duration: %w", mc.Name, err)
 				}

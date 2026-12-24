@@ -12,6 +12,7 @@ import (
 	"github.com/ashokhin/am4bot/internal/config"
 	"github.com/ashokhin/am4bot/internal/io"
 	"github.com/ashokhin/am4bot/internal/metrics"
+	"github.com/ashokhin/am4bot/internal/utils"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/chromedp/cdproto/browser"
@@ -125,7 +126,7 @@ func (b *Bot) Run(ctx context.Context) error {
 	}
 
 	// service registry — built here because handlers need the `b` receiver
-	services := map[string]func(context.Context) error{
+	services := map[string]service{
 		"company_stats":  b.companyStats,
 		"alliance_stats": b.allianceStats,
 		"claim_rewards":  b.claimRewards,
@@ -137,25 +138,9 @@ func (b *Bot) Run(ctx context.Context) error {
 		"depart":         b.depart,
 	}
 
-	availableServices := []string{
-		"company_stats", "alliance_stats", "claim_rewards", "staff_morale",
-		"hubs", "buy_fuel", "marketing", "ac_maintenance", "depart",
-	}
-
-	for _, serviceName := range b.Conf.Services {
-		handler, ok := services[serviceName]
-		if !ok {
-			slog.Warn("unknown service", "service", serviceName, "available_services", availableServices)
-
-			continue
-		}
-
-		if err := handler(taskCtx); err != nil {
-			slog.Error("service failed", "service", serviceName, "error", err)
-
-			return err
-		}
-	}
+	servicesErr := runServices(taskCtx, b.Conf.Services, services, func(ctx context.Context) error {
+		return utils.Do(ctx, utils.RefreshPage())
+	})
 
 	// Chrome's SQLite cookie store flushes via a background timer (~30s after startup).
 	// --no-sandbox (required in Docker) changes Chrome's shutdown path so the cookie store
@@ -165,7 +150,7 @@ func (b *Bot) Run(ctx context.Context) error {
 		if elapsed := time.Since(timeStart); elapsed < 35*time.Second {
 			wait := 35*time.Second - elapsed
 			slog.Debug("waiting for Chrome cookie flush timer", "elapsed", elapsed, "wait", wait)
-			time.Sleep(wait)
+			sleepOrDone(taskCtx, wait)
 		}
 	}
 
@@ -175,6 +160,10 @@ func (b *Bot) Run(ctx context.Context) error {
 	// the connection drops immediately on receipt so an error is expected.
 	if _, err := chromedp.Call(taskCtx, browser.Close, cdp.Empty{}); err != nil {
 		slog.Debug("browser.Close", "error", err)
+	}
+
+	if servicesErr != nil {
+		return servicesErr
 	}
 
 	// calculate total duration for Prometheus metric and logging

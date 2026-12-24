@@ -83,7 +83,7 @@ func main() {
 		if *nodeID == 0 || *nodeToken == "" {
 			slog.Error("config loading error", "error", "--node-id and --node-token are required together with --config-api-url")
 
-			return
+			os.Exit(1)
 		}
 
 		conf, err = config.NewFromAPI(*configAPIURL, *nodeID, *nodeToken)
@@ -99,7 +99,7 @@ func main() {
 	if err != nil {
 		slog.Error("config loading error", "error", err)
 
-		return
+		os.Exit(1)
 	}
 
 	conf.PromslogConfig = promslogConfig

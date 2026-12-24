@@ -108,3 +108,28 @@ func TestFuelBuysOnlyWhatThePlanAllows(t *testing.T) {
 		t.Error("fuel() left the pop-up open")
 	}
 }
+
+// A second click on the close button would wait for it to reappear, using up
+// the time the services after this one need.
+func TestClaimRewardsClosesThePopupOnce(t *testing.T) {
+	ctx := browserAt(t, "bonus.html")
+
+	start := time.Now()
+
+	if err := (&Bot{}).claimRewards(ctx); err != nil {
+		t.Fatalf("claimRewards() error = %v", err)
+	}
+
+	if elapsed := time.Since(start); elapsed > 20*time.Second {
+		t.Errorf("claimRewards() took %v, so it waited on a closed pop-up", elapsed)
+	}
+
+	got, err := chromedp.Run(ctx, chromedp.Evaluate[[]any](`[window.claims, window.popupClosed === true]`))
+	if err != nil {
+		t.Fatalf("reading the page state: %v", err)
+	}
+
+	if len(got) != 2 || got[0] != 1.0 || got[1] != true {
+		t.Errorf("claims and closed = %v, want [1 true]", got)
+	}
+}

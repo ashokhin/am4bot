@@ -31,7 +31,7 @@ func (b *Bot) claimRewards(ctx context.Context) error {
 	slog.Debug("open pop-up window", "window", "bonus")
 
 	// open "Bonus" pop-up
-	if err := chromedp.Do(ctx,
+	if err := utils.Do(ctx,
 		utils.ClickElement(model.BUTTON_MAIN_BONUS),
 	); err != nil {
 		return fmt.Errorf("claimRewards: open bonus window: %w", err)
@@ -41,11 +41,10 @@ func (b *Bot) claimRewards(ctx context.Context) error {
 
 	slog.Debug("navigate to Duty Free tab and claim rewards")
 
-	if err := chromedp.Do(ctx,
+	if err := utils.Do(ctx,
 		utils.ClickElement(model.BUTTON_BONUS_DUTY_FREE_TAB),
 		chromedp.WaitReady(chromedp.CSS(model.BUTTON_BONUS_CLAIM_GIFT)),
 		utils.ClickElement(model.BUTTON_BONUS_CLAIM_GIFT),
-		utils.ClickElement(model.BUTTON_COMMON_CLOSE_POPUP),
 	); err != nil {
 		return fmt.Errorf("claimRewards: claim gifts: %w", err)
 	}

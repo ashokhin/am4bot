@@ -18,7 +18,9 @@ func (b *Bot) maintenance(ctx context.Context) error {
 
 	slog.Debug("open pop-up window", "window", "maintenance")
 	// open the "Maintenance" pop-up
-	utils.DoClickElement(ctx, model.BUTTON_MAIN_MAINTENANCE)
+	if err := utils.DoClickElement(ctx, model.BUTTON_MAIN_MAINTENANCE); err != nil {
+		return fmt.Errorf("maintenance: open maintenance window: %w", err)
+	}
 
 	defer utils.DoClickElement(ctx, model.BUTTON_COMMON_CLOSE_POPUP)
 
@@ -47,7 +49,7 @@ func (b *Bot) aCheckAllAircraft(ctx context.Context) error {
 	slog.Info("search aircraft which need A-Check")
 	slog.Debug("get list of aircraftElements")
 
-	if err := chromedp.Do(ctx,
+	if err := utils.Do(ctx,
 		// open "Plan +" tab
 		utils.ClickElement(model.BUTTON_COMMON_TAB2),
 		// click on "Bulk A-Check" button
@@ -57,7 +59,7 @@ func (b *Bot) aCheckAllAircraft(ctx context.Context) error {
 	}
 
 	// search all "aircraft" rows
-	aircraftElemList, err := chromedp.Run(ctx, chromedp.Nodes(chromedp.CSSAll(model.LIST_MAINTENANCE_BULK_ACHECK_AC_LIST)))
+	aircraftElemList, err := utils.Run(ctx, chromedp.Nodes(chromedp.CSSAll(model.LIST_MAINTENANCE_BULK_ACHECK_AC_LIST)))
 	if err != nil {
 		return fmt.Errorf("aCheckAllAircraft: get aircraft list: %w", err)
 	}
@@ -66,7 +68,7 @@ func (b *Bot) aCheckAllAircraft(ctx context.Context) error {
 	for _, aircraftElem := range aircraftElemList {
 		var acACheckHours int
 
-		if err := chromedp.Do(ctx,
+		if err := utils.Do(ctx,
 			utils.GetIntFromChildElement(model.TEXT_MAINTENANCE_BULK_ACHECK_HOURS, &acACheckHours, aircraftElem),
 		); err != nil {
 			slog.Warn("error in Bot.aCheckAllAircraft > utils.GetIntFromChildElement", "error", err)
@@ -82,7 +84,7 @@ func (b *Bot) aCheckAllAircraft(ctx context.Context) error {
 
 		slog.Debug("add aircraft for a-check", "a-check hours", acACheckHours)
 
-		if err := chromedp.Do(ctx,
+		if err := utils.Do(ctx,
 			chromedp.Click(chromedp.CSS(model.TEXT_MAINTENANCE_BULK_ACHECK_HOURS), chromedp.FromNode(aircraftElem)),
 		); err != nil {
 			slog.Warn("error in Bot.aCheckAllAircraft > click 'Plan' button for aircraft", "error", err)
@@ -102,7 +104,7 @@ func (b *Bot) aCheckAllAircraft(ctx context.Context) error {
 	// Get total A-Check cost for all selected aircraft
 	var totalACheckCost float64
 
-	if err := chromedp.Do(ctx,
+	if err := utils.Do(ctx,
 		utils.GetFloatFromElement(model.TEXT_MAINTENANCE_BULK_ACHECK_COST, &totalACheckCost),
 	); err != nil {
 		return fmt.Errorf("aCheckAllAircraft: get total A-Check cost: %w", err)
@@ -120,7 +122,7 @@ func (b *Bot) aCheckAllAircraft(ctx context.Context) error {
 	slog.Info("plan A-Check maintenance for selected aircraft", "count", aircraftNeedACheck, "totalCost", int(totalACheckCost))
 
 	// Click the "Plan bulk check" button to schedule A-Check maintenance for all selected aircraft
-	if err := chromedp.Do(ctx,
+	if err := utils.Do(ctx,
 		utils.ClickElement(model.BUTTON_MAINTENANCE_BULK_ACHECK_PLAN),
 	); err != nil {
 		return fmt.Errorf("aCheckAllAircraft: plan A-Check: %w", err)
@@ -137,7 +139,7 @@ func (b *Bot) repairAllAircraft(ctx context.Context) error {
 	slog.Info("search aircraft which need repair")
 	slog.Debug("get list of aircraftElements")
 
-	if err := chromedp.Do(ctx,
+	if err := utils.Do(ctx,
 		// open "Plan +" tab
 		utils.ClickElement(model.BUTTON_COMMON_TAB2),
 		// open "Bulk Repair" menu
@@ -157,7 +159,7 @@ func (b *Bot) repairAllAircraft(ctx context.Context) error {
 
 	var totalRepairCost float64
 
-	if err := chromedp.Do(ctx,
+	if err := utils.Do(ctx,
 		utils.GetFloatFromElement(model.TEXT_MAINTENANCE_BULK_REPAIR_COST, &totalRepairCost),
 	); err != nil {
 		return fmt.Errorf("repairAllAircraft: get total repair cost: %w", err)
@@ -174,7 +176,7 @@ func (b *Bot) repairAllAircraft(ctx context.Context) error {
 
 	slog.Info("plan repair maintenance for selected aircraft", "totalCost", int(totalRepairCost))
 
-	if err := chromedp.Do(ctx,
+	if err := utils.Do(ctx,
 		utils.ClickElement(model.BUTTON_MAINTENANCE_BULK_REPAIR_PLAN),
 	); err != nil {
 		return fmt.Errorf("repairAllAircraft: plan repair: %w", err)
@@ -195,7 +197,7 @@ func (b *Bot) modifyAllAircraft(ctx context.Context) error {
 	slog.Info("search aircraft which need modify")
 	slog.Debug("get list of aircraftElements")
 
-	if err := chromedp.Do(ctx,
+	if err := utils.Do(ctx,
 		// open "Plan +" tab
 		utils.ClickElement(model.BUTTON_COMMON_TAB2),
 		// click on "Base only" button
@@ -205,7 +207,7 @@ func (b *Bot) modifyAllAircraft(ctx context.Context) error {
 	}
 
 	// search all "aircraft" rows
-	aircraftElemList, err := chromedp.Run(ctx, chromedp.Nodes(chromedp.CSSAll(model.LIST_MAINTENANCE_AC_LIST)))
+	aircraftElemList, err := utils.Run(ctx, chromedp.Nodes(chromedp.CSSAll(model.LIST_MAINTENANCE_AC_LIST)))
 	if err != nil {
 		return fmt.Errorf("modifyAllAircraft: get aircraft list: %w", err)
 	}
@@ -268,11 +270,11 @@ func (b *Bot) modifyAc(ctx context.Context, ac model.Aircraft) (bool, error) {
 	slog.Debug("modify aircraft", "reg.number", strings.ToUpper(ac.RegNumber))
 	slog.Debug("get aircraft rows")
 
-	if err := chromedp.Do(ctx, utils.ClickElement(model.BUTTON_COMMON_TAB2)); err != nil {
+	if err := utils.Do(ctx, utils.ClickElement(model.BUTTON_COMMON_TAB2)); err != nil {
 		return false, fmt.Errorf("modifyAc: open base-only view: %w", err)
 	}
 
-	aircraftElemList, err := chromedp.Run(ctx, chromedp.Nodes(chromedp.CSSAll(model.LIST_MAINTENANCE_AC_LIST)))
+	aircraftElemList, err := utils.Run(ctx, chromedp.Nodes(chromedp.CSSAll(model.LIST_MAINTENANCE_AC_LIST)))
 	if err != nil {
 		return false, fmt.Errorf("modifyAc: get aircraft list: %w", err)
 	}
@@ -298,14 +300,14 @@ func (b *Bot) modifyAc(ctx context.Context, ac model.Aircraft) (bool, error) {
 	slog.Debug("get cost for aircraft modification", "reg.number", strings.ToUpper(ac.RegNumber))
 
 	// open modification window
-	if err := chromedp.Do(ctx,
+	if err := utils.Do(ctx,
 		chromedp.Click(chromedp.CSS(model.BUTTON_MAINTENANCE_MODIFY), chromedp.FromNode(acWebElemNode)),
 	); err != nil {
 		return false, fmt.Errorf("modifyAc: open modification window: %w", err)
 	}
 
 	// select all available modification options
-	if err := chromedp.Do(ctx,
+	if err := utils.Do(ctx,
 		chromedp.Click(chromedp.CSS(model.CHECKBOX_MAINTENANCE_MODIFY_MOD1)),
 		chromedp.Click(chromedp.CSS(model.CHECKBOX_MAINTENANCE_MODIFY_MOD2)),
 		chromedp.Click(chromedp.CSS(model.CHECKBOX_MAINTENANCE_MODIFY_MOD3)),
@@ -314,7 +316,7 @@ func (b *Bot) modifyAc(ctx context.Context, ac model.Aircraft) (bool, error) {
 	}
 
 	// get final cost for maintenance operation
-	if err := chromedp.Do(ctx,
+	if err := utils.Do(ctx,
 		utils.GetFloatFromElement(model.TEXT_MAINTENANCE_MODIFY_TOTAL_COST, &mntOperationCost),
 	); err != nil {
 		return false, fmt.Errorf("modifyAc: get operation cost: %w", err)
@@ -338,7 +340,7 @@ func (b *Bot) modifyAc(ctx context.Context, ac model.Aircraft) (bool, error) {
 
 	slog.Info("plan modification", "reg.number", strings.ToUpper(ac.RegNumber))
 
-	if err := chromedp.Do(ctx,
+	if err := utils.Do(ctx,
 		utils.ClickElement(model.BUTTON_MAINTENANCE_PLAN_MODIFY),
 	); err != nil {
 		return false, fmt.Errorf("modifyAc: plan modification: %w", err)

@@ -16,16 +16,16 @@ func (b *Bot) money(ctx context.Context) error {
 	slog.Info("check account money")
 	slog.Debug("get accounts list")
 
-	if err := chromedp.Do(ctx, utils.ClickElement(model.BUTTON_MAIN_ACCOUNT)); err != nil {
-		slog.Error("money: open accounts", "error", err)
-	}
-
-	accElemList, err := chromedp.Run(ctx, chromedp.Nodes(chromedp.CSSAll(model.LIST_ACCOUNT_ACCOUNTS)))
-	if err != nil {
-		slog.Error("money: get accounts list", "error", err)
+	if err := utils.Do(ctx, utils.ClickElement(model.BUTTON_MAIN_ACCOUNT)); err != nil {
+		return fmt.Errorf("money: open accounts: %w", err)
 	}
 
 	defer utils.DoClickElement(ctx, model.BUTTON_COMMON_CLOSE_POPUP)
+
+	accElemList, err := utils.Run(ctx, chromedp.Nodes(chromedp.CSSAll(model.LIST_ACCOUNT_ACCOUNTS)))
+	if err != nil {
+		return fmt.Errorf("money: get accounts list: %w", err)
+	}
 
 	for idx, accountElem := range accElemList {
 		var accountName string
@@ -33,9 +33,9 @@ func (b *Bot) money(ctx context.Context) error {
 
 		slog.Debug("check account", "index", idx)
 
-		accountName, err = chromedp.Run(ctx, chromedp.Text(chromedp.CSS(model.TEXT_ACCOUNT_ACCOUNT_NAME), chromedp.FromNode(accountElem)))
+		accountName, err = utils.Run(ctx, chromedp.Text(chromedp.CSS(model.TEXT_ACCOUNT_ACCOUNT_NAME), chromedp.FromNode(accountElem)))
 		if err == nil {
-			err = chromedp.Do(ctx, utils.GetFloatFromChildElement(model.TEXT_ACCOUNT_ACCOUNT_BALANCE, &accountBalance, accountElem))
+			err = utils.Do(ctx, utils.GetFloatFromChildElement(model.TEXT_ACCOUNT_ACCOUNT_BALANCE, &accountBalance, accountElem))
 		}
 
 		if err != nil {

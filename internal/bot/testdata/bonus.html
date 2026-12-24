@@ -1,0 +1,28 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>bonus fixture</title></head>
+<body>
+<!--
+  A stand-in for the game's "Bonus & Increase" pop-up, built from the
+  selectors in internal/model/css.go. Its close button is hidden along with
+  the pop-up, as in any pop-up closed by closePop().
+-->
+<div id="smallMainMenu">
+  <div id="mapMaint" data-original-title="Bonus &amp; Increase" onclick="document.getElementById('popup').style.display='block'">
+    Bonus <img id="bonusDutyFreeIconAlert" width="10" height="10" alt="reward">
+  </div>
+</div>
+<div id="popup" style="display:none">
+  <span onclick="closePop();document.getElementById('rewardPopup').style.display='none';">close</span>
+  <div id="popContent">
+    <button id="dutyFree" onclick="document.querySelector('div#dutyFree').style.display='block'">Duty free</button>
+    <div id="dutyFree" style="display:none"><button id="claim_gift" onclick="window.claims++">Claim</button></div>
+  </div>
+</div>
+<div id="rewardPopup"></div>
+<script>
+  window.claims = 0;
+  function closePop() { document.getElementById('popup').style.display = 'none'; window.popupClosed = true; }
+</script>
+</body>
+</html>
