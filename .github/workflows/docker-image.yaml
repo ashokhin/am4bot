@@ -15,17 +15,17 @@ jobs:
 
     steps:
 
-    - uses: actions/checkout@v7
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
     - name: Log in to Docker Hub
-      uses: docker/login-action@v4
+      uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
       with:
         username: ${{ secrets.DOCKERHUB_USERNAME }}
         password: ${{ secrets.DOCKERHUB_TOKEN }}
 
     - name: Extract metadata (tags, labels) for Docker
       id: meta
-      uses: docker/metadata-action@v6
+      uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
       with:
         images: ${{ secrets.DOCKERHUB_REPO_ORG }}/${{ secrets.DOCKERHUB_REPO_NAME }}
 
@@ -38,8 +38,33 @@ jobs:
       run:
         ./bin/ambot --version
 
-    - name: Build and push Docker image
-      uses: docker/build-push-action@v7
+    - name: Build Docker image
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      with:
+        context: .
+        file: ./Dockerfile
+        load: true
+        build-args: |
+          VERSION=${{ github.ref_name }}
+          BRANCH=${{ github.ref_name }}
+          REVISION=${{ github.sha }}
+          BUILD_USER=github-actions
+          BUILD_DATE=${{ github.event.head_commit.timestamp }}
+        tags: scan-me
+        labels: ${{ steps.meta.outputs.labels }}
+
+    # Only what an update would fix: the image is not published until it has it.
+    - name: Scan the image for known vulnerabilities
+      uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+      with:
+        image: scan-me
+        only-fixed: true
+        severity-cutoff: high
+        output-format: table
+
+    # The same build again, from the cache, so this only pushes.
+    - name: Push Docker image
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
       with:
         context: .
         file: ./Dockerfile
@@ -53,16 +78,17 @@ jobs:
         tags: ${{ steps.meta.outputs.tags }}
         labels: ${{ steps.meta.outputs.labels }}
 
+
   build-controlplane:
     name: Create and publish control-plane docker image
     runs-on: ubuntu-latest
 
     steps:
 
-    - uses: actions/checkout@v7
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
     - name: Log in to Docker Hub
-      uses: docker/login-action@v4
+      uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
       with:
         username: ${{ secrets.DOCKERHUB_USERNAME }}
         password: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -74,12 +100,31 @@ jobs:
     # ambot tool ambot's own image ships.
     - name: Extract metadata (tags, labels) for Docker
       id: meta
-      uses: docker/metadata-action@v6
+      uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
       with:
         images: ${{ secrets.DOCKERHUB_REPO_ORG }}/${{ secrets.DOCKERHUB_REPO_NAME }}-controlplane
 
-    - name: Build and push Docker image
-      uses: docker/build-push-action@v7
+    - name: Build Docker image
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      with:
+        context: .
+        file: ./Dockerfile.controlplane
+        load: true
+        tags: scan-me
+        labels: ${{ steps.meta.outputs.labels }}
+
+    # Only what an update would fix: the image is not published until it has it.
+    - name: Scan the image for known vulnerabilities
+      uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+      with:
+        image: scan-me
+        only-fixed: true
+        severity-cutoff: high
+        output-format: table
+
+    # The same build again, from the cache, so this only pushes.
+    - name: Push Docker image
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
       with:
         context: .
         file: ./Dockerfile.controlplane

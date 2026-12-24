@@ -1,0 +1,8 @@
+# Read by the image scans in .github/workflows.
+ignore:
+  # Alpine's own build of docker compose. Only a rebuild of that package can
+  # update the libraries inside it (the image build always installs the newest
+  # one), so a finding here must not hold back a release. orchestrator runs it
+  # on compose files it writes itself, against the local Docker socket.
+  - package:
+      location: /usr/libexec/docker/cli-plugins/docker-compose

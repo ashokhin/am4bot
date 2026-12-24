@@ -1,0 +1,31 @@
+# The published images don't change between releases, but the list of known
+# vulnerabilities does: a failure here means it is time for a new release.
+name: Published image scan
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [am4bot, am4bot-controlplane]
+    steps:
+      # For .grype.yaml, the scanner's settings.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Scan for vulnerabilities an update would fix
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: docker.io/ashokhin/${{ matrix.image }}:latest
+          only-fixed: true
+          severity-cutoff: high
+          output-format: table
