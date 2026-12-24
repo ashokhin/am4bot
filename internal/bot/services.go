@@ -91,6 +91,19 @@ func (b *Bot) recordServices(failed map[string]bool) {
 	}
 }
 
+// servicesNotRun returns the configured services missing from ran, each once.
+func servicesNotRun(configured []string, ran map[string]bool) []string {
+	var notRun []string
+
+	for _, name := range configured {
+		if _, ok := ran[name]; !ok && !slices.Contains(notRun, name) {
+			notRun = append(notRun, name)
+		}
+	}
+
+	return notRun
+}
+
 // callService runs one service, turning a panic into an error so that a page
 // the parsing code didn't expect fails that service and not the process.
 func callService(ctx context.Context, run service) (err error) {

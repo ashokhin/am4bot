@@ -344,6 +344,18 @@ update is a near no-op for this reason (nothing in the container's own
 environment changes on an update); it exists mainly to actually create the
 container the first time a node is enabled, or restart it after a stop.
 
+### Run history
+
+After every run a hosted `ambot` reports it to `POST
+/internal/nodes/{id}/runs`, with the same bearer token it fetches its config
+with: when it started, how long it took, which services failed and why, and
+which ones it never got to (a run that hit its timeout, or didn't get past
+signing in). The owner sees the list at the bottom of the node's page, an admin
+on the read-only node page. A report that can't be delivered is only logged; it
+never affects the run. Standalone installs report nothing.
+
+Runs are kept for `--retention.runs-days`.
+
 ### Updating the ambot image
 
 Publishing a new `ambot` image does **not** update nodes that are already
@@ -592,6 +604,7 @@ still point at bare `/healthz`/`/readyz`, not the prefixed path.
 | `--retention.login-history-days` | `RETENTION_LOGIN_HISTORY_DAYS` | | `90` | Days to keep sign-in history (login attempts, past bans) shown on the admin's user page. Checked hourly; `0` keeps it forever. Expired bans and sessions are always deleted. |
 | `--retention.operations-days` | `RETENTION_OPERATIONS_DAYS` | | `30` | Days to keep finished (succeeded or failed) node operations. Pending and running ones are the orchestrator's queue and are never deleted. `0` keeps them forever. |
 | `--retention.audit-days` | `RETENTION_AUDIT_DAYS` | | `365` | Days to keep the audit log (every change made through the API: who, what, on what, from which IP), shown on the admin's Audit log page. `0` keeps it forever. |
+| `--retention.runs-days` | `RETENTION_RUNS_DAYS` | | `30` | Days to keep each node's run history. `0` keeps it forever. |
 
 ### `orchestrator`
 

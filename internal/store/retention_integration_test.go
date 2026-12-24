@@ -45,14 +45,23 @@ func TestPruneHistoryDeletesOnlyWhatPolicyAllows(t *testing.T) {
 		(gen_random_uuid(), $1, now() - interval '2 days', now() - interval '1 day'),
 		(gen_random_uuid(), $1, now(), now() + interval '1 day')`, u.ID)
 
-	policy := RetentionPolicy{LoginHistory: 90 * 24 * time.Hour, FinishedOperations: 30 * 24 * time.Hour}
+	n, err := s.CreateNode(ctx, NewNodeParams{UserID: u.ID, Name: "node1"})
+	if err != nil {
+		t.Fatalf("CreateNode() error = %v", err)
+	}
+
+	exec(`INSERT INTO node_runs (node_id, started_at, duration_seconds, created_at) VALUES
+		($1, now() - interval '40 days', 1, now() - interval '40 days'),
+		($1, now(), 1, now())`, n.ID)
+
+	policy := RetentionPolicy{LoginHistory: 90 * 24 * time.Hour, FinishedOperations: 30 * 24 * time.Hour, Runs: 30 * 24 * time.Hour}
 
 	res, err := s.PruneHistory(ctx, policy)
 	if err != nil {
 		t.Fatalf("PruneHistory() error = %v", err)
 	}
 
-	want := PruneResult{LoginAttempts: 1, LoginBanEvents: 1, ExpiredLoginBans: 1, FinishedOperations: 2, ExpiredSessions: 1}
+	want := PruneResult{LoginAttempts: 1, LoginBanEvents: 1, ExpiredLoginBans: 1, FinishedOperations: 2, ExpiredSessions: 1, NodeRuns: 1}
 	if res != want {
 		t.Fatalf("PruneHistory() = %+v, want %+v", res, want)
 	}
@@ -63,6 +72,7 @@ func TestPruneHistoryDeletesOnlyWhatPolicyAllows(t *testing.T) {
 		`SELECT count(*) FROM login_bans`:       1,
 		`SELECT count(*) FROM node_operations`:  3,
 		`SELECT count(*) FROM sessions`:         1,
+		`SELECT count(*) FROM node_runs`:        1,
 	}
 	for query, wantCount := range remaining {
 		var n int

@@ -66,6 +66,8 @@ var (
 				Envar("RETENTION_OPERATIONS_DAYS").Default("30").Int()
 	auditRetentionDays = kingpin.Flag("retention.audit-days", "Days to keep the audit log (every change made through the API) shown on the admin's Audit log page. 0 keeps it forever.").
 				Envar("RETENTION_AUDIT_DAYS").Default("365").Int()
+	runsRetentionDays = kingpin.Flag("retention.runs-days", "Days to keep each node's run history. 0 keeps it forever.").
+				Envar("RETENTION_RUNS_DAYS").Default("30").Int()
 )
 
 // retentionInterval is how often runRetention prunes old history.
@@ -176,7 +178,7 @@ func run() error {
 		MaxHeaderBytes:    1 << 20, // 1 MiB
 	}
 
-	if *loginHistoryRetentionDays < 0 || *operationsRetentionDays < 0 || *auditRetentionDays < 0 {
+	if *loginHistoryRetentionDays < 0 || *operationsRetentionDays < 0 || *auditRetentionDays < 0 || *runsRetentionDays < 0 {
 		return errors.New("--retention.* days must not be negative")
 	}
 
@@ -184,6 +186,7 @@ func run() error {
 		LoginHistory:       time.Duration(*loginHistoryRetentionDays) * 24 * time.Hour,
 		FinishedOperations: time.Duration(*operationsRetentionDays) * 24 * time.Hour,
 		AuditLog:           time.Duration(*auditRetentionDays) * 24 * time.Hour,
+		Runs:               time.Duration(*runsRetentionDays) * 24 * time.Hour,
 	}
 	go runRetention(ctx, func(ctx context.Context) (store.PruneResult, error) {
 		return st.PruneHistory(ctx, retention)
@@ -390,7 +393,8 @@ func runRetention(ctx context.Context, prune func(context.Context) (store.PruneR
 				"expired_login_bans", res.ExpiredLoginBans,
 				"finished_operations", res.FinishedOperations,
 				"expired_sessions", res.ExpiredSessions,
-				"audit_events", res.AuditEvents)
+				"audit_events", res.AuditEvents,
+				"node_runs", res.NodeRuns)
 		}
 
 		select {

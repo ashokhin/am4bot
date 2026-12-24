@@ -177,12 +177,14 @@ func NewServer(st *store.Store, tokens *auth.TokenManager, enc *secrets.Encrypto
 	publicMux.HandleFunc("GET /api/nodes/{id}", s.requireNonAdminUser(s.handleGetNode))
 	publicMux.HandleFunc("PATCH /api/nodes/{id}", s.requireNonAdminUser(s.handleUpdateNode))
 	publicMux.HandleFunc("DELETE /api/nodes/{id}", s.requireNonAdminUser(s.handleDeleteNode))
+	publicMux.HandleFunc("GET /api/nodes/{id}/runs", s.requireNonAdminUser(s.handleListNodeRuns))
 
 	// Admin-only: every node across every user, read-only (no create/edit
 	// - an admin manages the VPN catalog and provider account, not
 	// individual users' nodes).
 	publicMux.HandleFunc("GET /api/admin/nodes", s.requireAdmin(s.handleListAllNodes))
 	publicMux.HandleFunc("GET /api/admin/nodes/{id}", s.requireAdmin(s.handleAdminGetNode))
+	publicMux.HandleFunc("GET /api/admin/nodes/{id}/runs", s.requireAdmin(s.handleAdminListNodeRuns))
 	// Re-pull the ambot image and recreate every enabled node whose image
 	// changed - see handleUpdateAllNodes' doc comment.
 	publicMux.HandleFunc("POST /api/admin/nodes/update-all", s.requireAdmin(s.handleUpdateAllNodes))
@@ -237,6 +239,7 @@ func NewServer(st *store.Store, tokens *auth.TokenManager, enc *secrets.Encrypto
 	// Bearer-token-authenticated, not cookie-authenticated: a node
 	// container calls this, not a browser.
 	internalMux.HandleFunc("GET /internal/nodes/{id}/config", s.handleInternalGetNodeConfig)
+	internalMux.HandleFunc("POST /internal/nodes/{id}/runs", s.handleInternalReportRun)
 
 	// Orchestrator-only, guarded by the shared OrchestratorToken rather
 	// than a node's own config token - the caller here is the

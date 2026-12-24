@@ -230,6 +230,27 @@
       "defaultNotDeletable": "The default node can't be deleted, only disabled."
     }
   },
+  "runs": {
+    "title": "Run history",
+    "empty": "No finished runs yet.",
+    "loadMore": "Load older",
+    "refresh": "Refresh",
+    "signIn": "Sign-in",
+    "notRun": "Not reached: {{services}}",
+    "ok": "OK",
+    "partial": "Failed",
+    "minutes": "{{minutes}} min {{seconds}} s",
+    "seconds": "{{seconds}} s",
+    "table": {
+      "time": "Started",
+      "duration": "Duration",
+      "result": "Result",
+      "details": "Details"
+    },
+    "errors": {
+      "loadFailed": "Failed to load the run history."
+    }
+  },
   "forceChangePassword": {
     "title": "Change your password",
     "intro": "Your current password was set for you and needs to be changed before you can continue.",

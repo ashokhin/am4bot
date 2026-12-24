@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { adminApi } from '../api/admin'
 import { BackButton } from '../components/BackButton'
+import { RunHistory } from '../components/RunHistory'
 import type { AdminNodeView, SetNodeLogLevelRequest } from '../api/types'
 import { Badge } from '../components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
@@ -174,6 +175,7 @@ export function AdminNodeDetailPage() {
         </CardContent>
       </Card>
 
+      <RunHistory key={id} nodeId={Number(id)} loadPage={adminApi.listNodeRuns} />
     </div>
   )
 }

@@ -17,6 +17,7 @@ import (
 
 	"github.com/ashokhin/am4bot/internal/bot"
 	"github.com/ashokhin/am4bot/internal/config"
+	"github.com/ashokhin/am4bot/internal/runreport"
 
 	"github.com/alecthomas/kingpin/v2"
 	"github.com/prometheus/client_golang/prometheus"
@@ -141,6 +142,16 @@ func main() {
 	botRegistry := prometheus.NewRegistry()
 	bot := bot.New(conf, botRegistry)
 	botMetrics := &heldGatherer{gatherer: botRegistry}
+
+	if *configAPIURL != "" {
+		reports := runreport.NewClient(*configAPIURL, *nodeID, *nodeToken)
+		bot.OnRunFinished = func(ctx context.Context, report runreport.Report) {
+			// only the history misses a run: the game doesn't depend on it
+			if err := reports.Send(ctx, report); err != nil {
+				slog.Warn("run not reported to the control plane", "error", err)
+			}
+		}
+	}
 
 	// cancel the context on SIGINT/SIGTERM for graceful shutdown
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

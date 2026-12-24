@@ -1,0 +1,120 @@
+// Package runreport is how a hosted ambot tells the control plane about each
+// finished run: the report itself and the client that sends it to apiserver's
+// internal endpoint.
+package runreport
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+)
+
+const (
+	// MaxErrorLength bounds one failure's error text, in characters.
+	MaxErrorLength = 500
+	// sendTimeout bounds one attempt to deliver a report.
+	sendTimeout = 15 * time.Second
+)
+
+// Failure is one service that didn't finish.
+type Failure struct {
+	// Service is the service's name in the config, or "sign_in" for
+	// everything before the first one.
+	Service string `json:"service"`
+	// Error is the reason, as plain text.
+	Error string `json:"error"`
+}
+
+// Report describes one finished run.
+type Report struct {
+	StartedAt       time.Time `json:"started_at"`
+	DurationSeconds float64   `json:"duration_seconds"`
+	// Failures holds at most one entry per service.
+	Failures []Failure `json:"failures"`
+	// NotRun lists configured services the run ended without reaching.
+	NotRun []string `json:"not_run"`
+}
+
+// Fail records that service failed with err. A service listed twice in the
+// config keeps the reason of its first failure.
+func (r *Report) Fail(service string, err error) {
+	if slices.ContainsFunc(r.Failures, func(f Failure) bool { return f.Service == service }) {
+		return
+	}
+
+	r.Failures = append(r.Failures, Failure{Service: service, Error: CleanError(err.Error())})
+}
+
+// CleanError makes text fit for storing and showing on one line: control
+// characters and runs of spaces become one space, and what is longer than
+// MaxErrorLength is cut.
+func CleanError(text string) string {
+	text = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+
+		return r
+	}, strings.ToValidUTF8(text, "?"))
+
+	runes := []rune(strings.Join(strings.Fields(text), " "))
+	if len(runes) > MaxErrorLength {
+		runes = append(runes[:MaxErrorLength-1], '…')
+	}
+
+	return string(runes)
+}
+
+// Client sends reports for one node.
+type Client struct {
+	url        string
+	token      string
+	httpClient *http.Client
+}
+
+// NewClient returns a Client for the node nodeID, authenticated by the same
+// bearer token the node fetches its config with.
+func NewClient(baseURL string, nodeID int64, token string) *Client {
+	return &Client{
+		url:        fmt.Sprintf("%s/internal/nodes/%d/runs", strings.TrimSuffix(baseURL, "/"), nodeID),
+		token:      token,
+		httpClient: &http.Client{Timeout: sendTimeout},
+	}
+}
+
+// Send delivers one report.
+func (c *Client) Send(ctx context.Context, report Report) error {
+	body, err := json.Marshal(report)
+	if err != nil {
+		return fmt.Errorf("encoding run report: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url, bytes.NewReader(body))
+	if err != nil {
+		return fmt.Errorf("building run report request: %w", err)
+	}
+
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("sending run report: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusNoContent {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+
+		return fmt.Errorf("sending run report: unexpected status %d: %s", resp.StatusCode, bytes.TrimSpace(msg))
+	}
+
+	return nil
+}

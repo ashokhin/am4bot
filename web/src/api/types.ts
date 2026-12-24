@@ -118,6 +118,23 @@ export interface SetMyDisplayNameRequest {
   display_name: string | null
 }
 
+// One finished run of a node, as its container reported it. It succeeded when
+// failures and not_run are both empty.
+export interface NodeRun {
+  id: number
+  started_at: string
+  duration_seconds: number
+  failures: { service: string; error: string }[]
+  // Configured services the run ended without reaching.
+  not_run: string[]
+}
+
+export interface RunsPage {
+  runs: NodeRun[]
+  // Pass as "before" for the next (older) page; 0 when there is none.
+  next_before: number
+}
+
 export interface ApiErrorBody {
   error: string
 }

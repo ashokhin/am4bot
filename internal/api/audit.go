@@ -1,10 +1,8 @@
 package api
 
 import (
-	"fmt"
 	"log/slog"
 	"net/http"
-	"strconv"
 
 	"github.com/ashokhin/am4bot/internal/store"
 )
@@ -84,28 +82,9 @@ type auditPage struct {
 // handleListAuditEvents is admin-only: the audit trail, newest first,
 // paged with ?before=<id>&limit=<n>.
 func (s *Server) handleListAuditEvents(w http.ResponseWriter, r *http.Request) {
-	before, limit := int64(0), defaultAuditPageSize
-
-	if v := r.URL.Query().Get("before"); v != "" {
-		n, err := strconv.ParseInt(v, 10, 64)
-		if err != nil || n < 0 {
-			writeError(w, http.StatusBadRequest, "before must be a non-negative event id")
-
-			return
-		}
-
-		before = n
-	}
-
-	if v := r.URL.Query().Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > maxAuditPageSize {
-			writeError(w, http.StatusBadRequest, fmt.Sprintf("limit must be between 1 and %d", maxAuditPageSize))
-
-			return
-		}
-
-		limit = n
+	before, limit, ok := pageParams(w, r, defaultAuditPageSize, maxAuditPageSize)
+	if !ok {
+		return
 	}
 
 	events, err := s.store.ListAuditEvents(r.Context(), before, limit)

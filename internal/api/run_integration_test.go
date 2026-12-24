@@ -1,0 +1,173 @@
+//go:build integration
+
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ashokhin/am4bot/internal/runreport"
+)
+
+// postRun reports a run as the node's container does.
+func postRun(t *testing.T, baseURL string, nodeID int64, token string, body any) int {
+	t.Helper()
+
+	raw, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req, err := http.NewRequest(http.MethodPost, fmt.Sprintf("%s/internal/nodes/%d/runs", baseURL, nodeID), bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req.Header.Set("Authorization", "Bearer "+token)
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	return resp.StatusCode
+}
+
+func TestRunHistory(t *testing.T) {
+	srv, admin, st, enc := testServerWithDeps(t)
+	node := mustCreateNodeWithToken(t, st, enc, "node-token")
+
+	mustCreateAdmin(t, st, "admin1", "adminpass123")
+	loginUser(t, admin, "admin1", "adminpass123")
+
+	// two ordinary users: the node's owner and somebody else
+	users := map[string]*client{}
+	for _, login := range []string{"owner1", "other1"} {
+		admin.do(t, http.MethodPost, "/api/admin/users", map[string]any{"login": login, "password": "userpass1234"})
+
+		c := &client{base: srv.URL, jar: map[string]string{}}
+		loginUser(t, c, login, "userpass1234")
+
+		if resp, body := c.do(t, http.MethodPut, "/api/me/password", map[string]any{
+			"current_password": "userpass1234", "new_password": "userpass5678",
+		}); resp.StatusCode >= 300 {
+			t.Fatalf("changing password: %d %v", resp.StatusCode, body)
+		}
+
+		users[login] = c
+	}
+
+	owner, err := st.GetUserByLogin(context.Background(), "owner1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	nodes, err := st.ListNodesByUser(context.Background(), owner.ID)
+	if err != nil || len(nodes) == 0 {
+		t.Fatalf("owner's nodes = %v, %v; want the default ones", nodes, err)
+	}
+
+	tokenEnc, err := enc.Encrypt("owner-node-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	id := nodes[0].ID
+	if err := st.SetNodeConfigToken(context.Background(), id, tokenEnc); err != nil {
+		t.Fatal(err)
+	}
+
+	start := time.Now().UTC().Truncate(time.Second)
+	good := runreport.Report{StartedAt: start, DurationSeconds: 61.5}
+	bad := runreport.Report{
+		StartedAt: start.Add(time.Minute), DurationSeconds: 180,
+		Failures: []runreport.Failure{{Service: "hubs", Error: "timed\nout"}},
+		NotRun:   []string{"depart"},
+	}
+
+	for _, r := range []runreport.Report{good, bad} {
+		if status := postRun(t, srv.URL, id, "owner-node-token", r); status != http.StatusNoContent {
+			t.Fatalf("reporting a run = %d, want 204", status)
+		}
+	}
+
+	if status := postRun(t, srv.URL, id, "node-token", good); status != http.StatusUnauthorized {
+		t.Errorf("another node's token = %d, want 401", status)
+	}
+
+	if status := postRun(t, srv.URL, node.ID, "owner-node-token", good); status != http.StatusUnauthorized {
+		t.Errorf("reporting for another node = %d, want 401", status)
+	}
+
+	for name, r := range map[string]runreport.Report{
+		"no start":        {DurationSeconds: 1},
+		"endless run":     {StartedAt: start, DurationSeconds: 1e9},
+		"strange service": {StartedAt: start, Failures: []runreport.Failure{{Service: "<b>"}}},
+		"strange not run": {StartedAt: start, NotRun: []string{"A B"}},
+		"too many":        {StartedAt: start, NotRun: strings.Split(strings.Repeat("a,", 100)+"a", ",")},
+	} {
+		if status := postRun(t, srv.URL, id, "owner-node-token", r); status != http.StatusBadRequest {
+			t.Errorf("%s = %d, want 400", name, status)
+		}
+	}
+
+	path := fmt.Sprintf("/api/nodes/%d/runs", id)
+
+	for name, tt := range map[string]struct {
+		c    *client
+		path string
+	}{
+		"owner": {users["owner1"], path},
+		"admin": {admin, fmt.Sprintf("/api/admin/nodes/%d/runs", id)},
+	} {
+		resp, body := tt.c.do(t, http.MethodGet, tt.path, nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: status = %d", name, resp.StatusCode)
+		}
+
+		runs := body["runs"].([]any)
+		if len(runs) != 2 || body["next_before"] != float64(0) {
+			t.Fatalf("%s: page = %v, want both runs and no next page", name, body)
+		}
+
+		newest := runs[0].(map[string]any)
+		failure := newest["failures"].([]any)[0].(map[string]any)
+
+		if failure["service"] != "hubs" || failure["error"] != "timed out" || newest["not_run"].([]any)[0] != "depart" {
+			t.Errorf("%s: newest run = %v", name, newest)
+		}
+
+		oldest := runs[1].(map[string]any)
+		if len(oldest["failures"].([]any)) != 0 || oldest["duration_seconds"] != 61.5 {
+			t.Errorf("%s: oldest run = %v", name, oldest)
+		}
+	}
+
+	_, page := users["owner1"].do(t, http.MethodGet, path+"?limit=1", nil)
+	next := int64(page["next_before"].(float64))
+
+	_, page = users["owner1"].do(t, http.MethodGet, fmt.Sprintf("%s?limit=1&before=%d", path, next), nil)
+	if runs := page["runs"].([]any); len(runs) != 1 || runs[0].(map[string]any)["duration_seconds"] != 61.5 {
+		t.Errorf("second page = %v, want the older run", page)
+	}
+
+	if resp, _ := users["other1"].do(t, http.MethodGet, path, nil); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("another user's request = %d, want 404", resp.StatusCode)
+	}
+
+	if resp, _ := users["other1"].do(t, http.MethodGet, "/api/admin"+strings.TrimPrefix(path, "/api"), nil); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("a user on the admin route = %d, want 403", resp.StatusCode)
+	}
+
+	anonymous := &client{base: srv.URL, jar: map[string]string{}}
+	if resp, _ := anonymous.do(t, http.MethodGet, path, nil); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("without a session = %d, want 401", resp.StatusCode)
+	}
+}

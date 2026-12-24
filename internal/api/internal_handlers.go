@@ -31,39 +31,8 @@ import (
 // the Docker network the node containers run in, never from the public
 // internet the reverse proxy exposes /api/ on) is the point.
 func (s *Server) handleInternalGetNodeConfig(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid node id")
-
-		return
-	}
-
-	presentedToken, ok := bearerToken(r)
+	n, ok := s.nodeFromToken(w, r)
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "missing bearer token")
-
-		return
-	}
-
-	n, err := s.store.GetNodeByID(r.Context(), id)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			// same response whether the node doesn't exist or the token
-			// is wrong - don't let a caller distinguish the two
-			writeError(w, http.StatusUnauthorized, "invalid node or token")
-
-			return
-		}
-
-		slog.Error("looking up node for internal config fetch", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to load node")
-
-		return
-	}
-
-	if !s.nodeTokenMatches(n, presentedToken) {
-		writeError(w, http.StatusUnauthorized, "invalid node or token")
-
 		return
 	}
 
@@ -76,6 +45,49 @@ func (s *Server) handleInternalGetNodeConfig(w http.ResponseWriter, r *http.Requ
 	}
 
 	writeJSON(w, http.StatusOK, cfg)
+}
+
+// nodeFromToken looks up the node an internal request's path names and checks
+// the request carries that node's own bearer token. It answers the request
+// itself, and returns false, when either is wrong.
+func (s *Server) nodeFromToken(w http.ResponseWriter, r *http.Request) (*store.Node, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid node id")
+
+		return nil, false
+	}
+
+	presentedToken, ok := bearerToken(r)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "missing bearer token")
+
+		return nil, false
+	}
+
+	n, err := s.store.GetNodeByID(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			// same response whether the node doesn't exist or the token
+			// is wrong - don't let a caller distinguish the two
+			writeError(w, http.StatusUnauthorized, "invalid node or token")
+
+			return nil, false
+		}
+
+		slog.Error("looking up node for internal request", "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to load node")
+
+		return nil, false
+	}
+
+	if !s.nodeTokenMatches(n, presentedToken) {
+		writeError(w, http.StatusUnauthorized, "invalid node or token")
+
+		return nil, false
+	}
+
+	return n, true
 }
 
 // nodeTokenMatches decrypts n's stored config token and compares it to

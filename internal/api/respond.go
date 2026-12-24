@@ -2,8 +2,10 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"time"
 )
 
@@ -56,4 +58,35 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) error {
 	dec.DisallowUnknownFields()
 
 	return dec.Decode(v)
+}
+
+// pageParams reads the ?before=<id>&limit=<n> of a list paged from the newest
+// entry back. It answers the request itself, and returns false, when either
+// is invalid.
+func pageParams(w http.ResponseWriter, r *http.Request, defaultLimit, maxLimit int) (before int64, limit int, ok bool) {
+	limit = defaultLimit
+
+	if v := r.URL.Query().Get("before"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 0 {
+			writeError(w, http.StatusBadRequest, "before must be a non-negative id")
+
+			return 0, 0, false
+		}
+
+		before = n
+	}
+
+	if v := r.URL.Query().Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > maxLimit {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("limit must be between 1 and %d", maxLimit))
+
+			return 0, 0, false
+		}
+
+		limit = n
+	}
+
+	return before, limit, true
 }

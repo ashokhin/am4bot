@@ -8,6 +8,7 @@ import type { NodeExtraConfig } from '../api/types'
 import { AdvancedSettingsSection } from '../components/AdvancedSettingsSection'
 import { BackButton } from '../components/BackButton'
 import { CronScheduleEditor } from '../components/CronScheduleEditor'
+import { RunHistory } from '../components/RunHistory'
 import { ServiceListEditor } from '../components/ServiceListEditor'
 import { Button } from '../components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
@@ -320,6 +321,7 @@ export function NodeFormPage() {
           </Button>
         </div>
       </form>
+      {isEdit && <RunHistory key={id} nodeId={Number(id)} loadPage={nodesApi.listRuns} />}
       <Dialog open={blocker.state === 'blocked'} onOpenChange={(open) => !open && stay()}>
         <DialogContent>
           <DialogHeader>

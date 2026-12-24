@@ -6,6 +6,7 @@ import type {
   AuditPage,
   CreateUserRequest,
   ResetUserPasswordRequest,
+  RunsPage,
   SetNodeLogLevelRequest,
   UpdateAllNodesResponse,
   User,
@@ -26,6 +27,7 @@ export const adminApi = {
   // see internal/api/admin_handlers.go's handleUpdateAllNodes.
   updateAllNodes: () => api.post<UpdateAllNodesResponse>('/api/admin/nodes/update-all'),
   getNode: (id: number) => api.get<AdminNodeView>(`/api/admin/nodes/${id}`),
+  listNodeRuns: (id: number, before = 0) => api.get<RunsPage>(`/api/admin/nodes/${id}/runs${before ? `?before=${before}` : ''}`),
   setNodeLogLevel: (id: number, req: SetNodeLogLevelRequest) => api.put<void>(`/api/admin/nodes/${id}/log-level`, req),
   // Newest first; pass the previous page's next_before to page further back.
   listAuditEvents: (before = 0) => api.get<AuditPage>(`/api/admin/audit${before ? `?before=${before}` : ''}`),

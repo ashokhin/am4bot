@@ -1,0 +1,168 @@
+package api
+
+import (
+	"errors"
+	"log/slog"
+	"net/http"
+	"regexp"
+
+	"github.com/ashokhin/am4bot/internal/runreport"
+	"github.com/ashokhin/am4bot/internal/store"
+)
+
+// Page sizes for the run history endpoints.
+const (
+	defaultRunsPageSize = 20
+	maxRunsPageSize     = 200
+)
+
+// Bounds on what a node may put into one run report.
+const (
+	maxReportedServices   = 64
+	maxRunDurationSeconds = 24 * 60 * 60
+)
+
+// serviceNamePattern is what a service name in a run report must look like.
+var serviceNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+
+// handleInternalReportRun stores the report a node's own ambot container
+// sends after each run. Authenticated like handleInternalGetNodeConfig, so a
+// node can only ever write its own history.
+func (s *Server) handleInternalReportRun(w http.ResponseWriter, r *http.Request) {
+	n, ok := s.nodeFromToken(w, r)
+	if !ok {
+		return
+	}
+
+	var report runreport.Report
+	if err := readJSON(w, r, &report); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+
+		return
+	}
+
+	if err := normalizeRunReport(&report); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+
+		return
+	}
+
+	if err := s.store.RecordNodeRun(r.Context(), n.ID, report); err != nil {
+		slog.Error("recording node run", "node_id", n.ID, "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to record the run")
+
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// normalizeRunReport rejects a report no ambot would send and cleans the
+// error texts, which are shown to people.
+func normalizeRunReport(report *runreport.Report) error {
+	if report.StartedAt.IsZero() {
+		return errors.New("started_at is required")
+	}
+
+	if report.DurationSeconds < 0 || report.DurationSeconds > maxRunDurationSeconds {
+		return errors.New("duration_seconds is out of range")
+	}
+
+	if len(report.Failures) > maxReportedServices || len(report.NotRun) > maxReportedServices {
+		return errors.New("too many services")
+	}
+
+	for i := range report.Failures {
+		if !serviceNamePattern.MatchString(report.Failures[i].Service) {
+			return errors.New("invalid service name")
+		}
+
+		report.Failures[i].Error = runreport.CleanError(report.Failures[i].Error)
+	}
+
+	for _, name := range report.NotRun {
+		if !serviceNamePattern.MatchString(name) {
+			return errors.New("invalid service name")
+		}
+	}
+
+	return nil
+}
+
+// runsPage is the run history endpoints' response. NextBefore is the
+// "before" value for the next (older) page, 0 when there is none.
+type runsPage struct {
+	Runs       []store.NodeRun `json:"runs"`
+	NextBefore int64           `json:"next_before"`
+}
+
+// handleListNodeRuns returns the run history of one of the caller's own
+// nodes, newest first, paged with ?before=<id>&limit=<n>.
+func (s *Server) handleListNodeRuns(w http.ResponseWriter, r *http.Request) {
+	userID, err := s.currentUserID(r)
+	if err != nil {
+		slog.Error("resolving current user", "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to list runs")
+
+		return
+	}
+
+	s.writeNodeRuns(w, r, func(id int64) error {
+		_, err := s.store.GetNode(r.Context(), userID, id)
+
+		return err
+	})
+}
+
+// handleAdminListNodeRuns is handleListNodeRuns for any user's node.
+func (s *Server) handleAdminListNodeRuns(w http.ResponseWriter, r *http.Request) {
+	s.writeNodeRuns(w, r, func(id int64) error {
+		_, err := s.store.GetNodeByID(r.Context(), id)
+
+		return err
+	})
+}
+
+// writeNodeRuns answers with a page of the runs of the node the path names,
+// provided findNode finds it for this caller.
+func (s *Server) writeNodeRuns(w http.ResponseWriter, r *http.Request, findNode func(id int64) error) {
+	id, err := nodeIDFromPath(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid node id")
+
+		return
+	}
+
+	before, limit, ok := pageParams(w, r, defaultRunsPageSize, maxRunsPageSize)
+	if !ok {
+		return
+	}
+
+	if err := findNode(id); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "node not found")
+
+			return
+		}
+
+		slog.Error("getting node", "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to list runs")
+
+		return
+	}
+
+	runs, err := s.store.ListNodeRuns(r.Context(), id, before, limit)
+	if err != nil {
+		slog.Error("listing node runs", "node_id", id, "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to list runs")
+
+		return
+	}
+
+	page := runsPage{Runs: runs}
+	if len(runs) == limit {
+		page.NextBefore = runs[len(runs)-1].ID
+	}
+
+	writeJSON(w, http.StatusOK, page)
+}

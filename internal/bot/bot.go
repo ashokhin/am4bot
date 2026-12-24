@@ -12,6 +12,7 @@ import (
 	"github.com/ashokhin/am4bot/internal/config"
 	"github.com/ashokhin/am4bot/internal/io"
 	"github.com/ashokhin/am4bot/internal/metrics"
+	"github.com/ashokhin/am4bot/internal/runreport"
 	"github.com/ashokhin/am4bot/internal/utils"
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -33,6 +34,9 @@ type Bot struct {
 	Writer            *io.Writer
 	ProgressChan      chan struct{}
 	HasValidCookies   bool
+	// OnRunFinished, when set, gets a report of every run that wasn't
+	// interrupted by shutting the bot down.
+	OnRunFinished func(context.Context, runreport.Report)
 	// serviceFailures counts each service's failed runs in a row.
 	serviceFailures map[string]int
 }
@@ -91,6 +95,22 @@ func (b *Bot) Run(ctx context.Context) error {
 	}
 
 	timeStart := time.Now()
+	report := runreport.Report{StartedAt: timeStart.UTC()}
+
+	err = b.run(ctx, timeStart, &report)
+
+	if b.OnRunFinished != nil && ctx.Err() == nil {
+		report.DurationSeconds = time.Since(timeStart).Seconds()
+		b.OnRunFinished(ctx, report)
+	}
+
+	return err
+}
+
+// run is one run of the bot, from starting Chrome to closing it. It fills in
+// which services failed and which it didn't get to in report.
+func (b *Bot) run(ctx context.Context, timeStart time.Time, report *runreport.Report) error {
+	report.NotRun = servicesNotRun(b.Conf.Services, nil)
 
 	slog.Debug("create context with timeout", "timeout_seconds", b.Conf.TimeoutSeconds)
 
@@ -105,6 +125,7 @@ func (b *Bot) Run(ctx context.Context) error {
 	browserCtx, cancelChrome, err := newChromeContext(browserCtx, b.Conf, b.chromeOpts)
 	if err != nil {
 		b.recordServices(map[string]bool{signInService: true})
+		report.Fail(signInService, fmt.Errorf("starting chrome: %w", err))
 
 		return fmt.Errorf("starting chrome: %w", err)
 	}
@@ -113,6 +134,7 @@ func (b *Bot) Run(ctx context.Context) error {
 	// Start Chrome here: it lives as long as the context of the first action.
 	if err := chromedp.Do(browserCtx); err != nil {
 		b.recordServices(map[string]bool{signInService: true})
+		report.Fail(signInService, fmt.Errorf("starting chrome: %w", err))
 
 		return fmt.Errorf("starting chrome: %w", err)
 	}
@@ -131,6 +153,7 @@ func (b *Bot) Run(ctx context.Context) error {
 	b.recordServices(map[string]bool{signInService: signInErr != nil})
 
 	if signInErr != nil {
+		report.Fail(signInService, signInErr)
 		snapshots.serviceFailed(signInService, signInErr)
 
 		return signInErr
@@ -150,10 +173,14 @@ func (b *Bot) Run(ctx context.Context) error {
 	}
 
 	failed, servicesErr := runServices(taskCtx, b.Conf.Services, services,
-		snapshots.serviceFailed,
+		func(name string, err error) {
+			report.Fail(name, err)
+			snapshots.serviceFailed(name, err)
+		},
 		func(ctx context.Context) error { return utils.Do(ctx, utils.RefreshPage()) },
 	)
 	b.recordServices(failed)
+	report.NotRun = servicesNotRun(b.Conf.Services, failed)
 
 	// Chrome's SQLite cookie store flushes via a background timer (~30s after startup).
 	// --no-sandbox (required in Docker) changes Chrome's shutdown path so the cookie store
