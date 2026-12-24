@@ -87,6 +87,7 @@ type statsCollector struct {
 
 	operations           *prometheus.Desc
 	oldestPending        *prometheus.Desc
+	orchestratorAge      *prometheus.Desc
 	users                *prometheus.Desc
 	nodes                *prometheus.Desc
 	activeLoginBans      *prometheus.Desc
@@ -101,6 +102,7 @@ func newStatsCollector(st *store.Store) *statsCollector {
 		st:                   st,
 		operations:           prometheus.NewDesc(name("node_operations"), "Node operations by status; finished ones only within the retention window.", []string{"status"}, nil),
 		oldestPending:        prometheus.NewDesc(name("oldest_pending_operation_age_seconds"), "How long the oldest pending node operation has waited, 0 when none is pending. Keeps growing when no orchestrator drains the queue.", nil, nil),
+		orchestratorAge:      prometheus.NewDesc(name("orchestrator_last_seen_age_seconds"), "How long ago the orchestrator last said it was alive, which it does every 15 seconds. Missing if it never has.", nil, nil),
 		users:                prometheus.NewDesc(name("users"), "Regular (non-admin) accounts by state.", []string{"state"}, nil),
 		nodes:                prometheus.NewDesc(name("nodes"), "Nodes by state.", []string{"state"}, nil),
 		activeLoginBans:      prometheus.NewDesc(name("active_login_bans"), "Login bans currently in force, by key type.", []string{"key_type"}, nil),
@@ -112,6 +114,7 @@ func newStatsCollector(st *store.Store) *statsCollector {
 func (c *statsCollector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- c.operations
 	ch <- c.oldestPending
+	ch <- c.orchestratorAge
 	ch <- c.users
 	ch <- c.nodes
 	ch <- c.activeLoginBans
@@ -140,6 +143,11 @@ func (c *statsCollector) Collect(ch chan<- prometheus.Metric) {
 	}
 
 	ch <- prometheus.MustNewConstMetric(c.oldestPending, prometheus.GaugeValue, stats.OldestPendingOperationSeconds)
+
+	if stats.OrchestratorAgeSeconds != nil {
+		ch <- prometheus.MustNewConstMetric(c.orchestratorAge, prometheus.GaugeValue, *stats.OrchestratorAgeSeconds)
+	}
+
 	ch <- prometheus.MustNewConstMetric(c.users, prometheus.GaugeValue, float64(stats.Users-stats.DisabledUsers), "active")
 	ch <- prometheus.MustNewConstMetric(c.users, prometheus.GaugeValue, float64(stats.DisabledUsers), "disabled")
 	ch <- prometheus.MustNewConstMetric(c.nodes, prometheus.GaugeValue, float64(stats.EnabledNodes), "enabled")

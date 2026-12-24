@@ -137,6 +137,13 @@ export interface RunsPage {
   next_before: number
 }
 
+// GET /api/admin/version
+export interface ServerVersion {
+  version: string
+  // Null if it has never said that it is alive.
+  orchestrator: { version: string; seen_at: string; online: boolean } | null
+}
+
 export interface ScheduleCheck {
   // Null when the schedules trigger less than twice in the coming two months.
   shortest_gap_seconds: number | null

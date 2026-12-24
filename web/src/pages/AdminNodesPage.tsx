@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { adminApi } from '../api/admin'
 import { ApiError } from '../api/client'
-import type { AdminNodeView, UpdateStatus } from '../api/types'
+import type { AdminNodeView, ServerVersion, UpdateStatus } from '../api/types'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
@@ -27,7 +27,8 @@ export function AdminNodesPage() {
   const [confirmUpdateOpen, setConfirmUpdateOpen] = useState(false)
   const [starting, setStarting] = useState(false)
   const [update, setUpdate] = useState<UpdateStatus | undefined>(undefined)
-  const [serverVersion, setServerVersion] = useState('')
+  const [server, setServer] = useState<ServerVersion | undefined>(undefined)
+  const serverVersion = server?.version ?? ''
   const updating = update?.state === 'running'
 
   const loadUpdate = useCallback(
@@ -46,7 +47,7 @@ export function AdminNodesPage() {
   useEffect(() => {
     adminApi
       .getVersion()
-      .then((v) => setServerVersion(v.version))
+      .then(setServer)
       .catch(() => {
         /* best-effort - purely informational */
       })
@@ -101,6 +102,7 @@ export function AdminNodesPage() {
         </Button>
       </div>
 
+      {server && <OrchestratorStatus orchestrator={server.orchestrator} />}
       {update && <UpdateProgress update={update} />}
 
       {loading && <p className="text-muted-foreground">{t('common.loading')}</p>}
@@ -162,6 +164,27 @@ export function AdminNodesPage() {
         onConfirm={() => void handleUpdateAll()}
       />
     </div>
+  )
+}
+
+/** One line on the process that carries out every change to a node. */
+function OrchestratorStatus({ orchestrator }: { orchestrator: ServerVersion['orchestrator'] }) {
+  const { t } = useTranslation()
+
+  if (orchestrator?.online) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        {t('adminNodes.orchestrator.online', { version: orchestrator.version || t('adminNodes.versionUnknown') })}
+      </p>
+    )
+  }
+
+  return (
+    <p role="alert" className="text-sm text-destructive">
+      {orchestrator
+        ? t('adminNodes.orchestrator.offline', { date: new Date(orchestrator.seen_at).toLocaleString() })
+        : t('adminNodes.orchestrator.never')}
+    </p>
   )
 }
 

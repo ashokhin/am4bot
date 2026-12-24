@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 )
 
@@ -25,6 +26,9 @@ type ControlPlaneStats struct {
 	// ActiveLoginBansByKeyType counts bans currently in force, per key
 	// type ("ip" or "login").
 	ActiveLoginBansByKeyType map[string]int64
+	// OrchestratorAgeSeconds is how long ago the orchestrator last said it
+	// was alive, nil if it never has.
+	OrchestratorAgeSeconds *float64
 }
 
 // GetControlPlaneStats reads ControlPlaneStats in a handful of small
@@ -77,6 +81,15 @@ func (s *Store) GetControlPlaneStats(ctx context.Context) (*ControlPlaneStats, e
 
 	for _, c := range counts {
 		stats.ActiveLoginBansByKeyType[c.Key] = c.Count
+	}
+
+	h, err := s.GetOrchestratorHeartbeat(ctx)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return nil, err
+	}
+
+	if h != nil {
+		stats.OrchestratorAgeSeconds = &h.AgeSeconds
 	}
 
 	return stats, nil

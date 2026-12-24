@@ -258,6 +258,13 @@ services:
       # COMPOSE_NODES_DIR must mean the same thing on both sides.
       - ${COMPOSE_NODES_DIR:?set in .env.multi-tenant, see this file's header}:${COMPOSE_NODES_DIR:?set in .env.multi-tenant, see this file's header}
       - prometheus-sd:/var/lib/am4bot/prometheus-sd
+    # orchestrator touches this file every 15 seconds while it works.
+    healthcheck:
+      test: ["CMD-SHELL", "find /tmp/orchestrator-alive -mmin -2 | grep -q ."]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
 
   # Internal-only Prometheus - see this file's header and
   # prometheus/prometheus.yml's own header for why it's bundled rather

@@ -116,6 +116,19 @@ groups:
             not being applied. Check that the orchestrator container is running and look
             at its logs.
 
+      # Sooner than the rule above, and without a change having to wait first.
+      - alert: Am4botOrchestratorDown
+        expr: am4bot_controlplane_orchestrator_last_seen_age_seconds > 300
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "the orchestrator hasn't been seen for {{ $value | humanizeDuration }}"
+          description: >-
+            The orchestrator says it is alive every 15 seconds and has stopped doing so: it
+            is down, stuck or can't reach the database. Running nodes keep working, but
+            changes to nodes are not being applied. Look at the orchestrator container's logs.
+
       - alert: Am4botControlPlaneDatabaseUnreadable
         expr: am4bot_controlplane_stats_scrape_success == 0
         for: 5m

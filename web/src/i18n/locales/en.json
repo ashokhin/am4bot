@@ -434,6 +434,11 @@
       "ownerUuid": "Owner UUID"
     },
     "serverVersion": "Server version: {{version}}",
+    "orchestrator": {
+      "online": "Orchestrator: running, version {{version}}",
+      "offline": "The orchestrator was last seen {{date}}. Until it runs again, changes to nodes are not carried out; the nodes themselves keep working.",
+      "never": "The orchestrator has not reported yet. Without it, changes to nodes are not carried out."
+    },
     "versionUnknown": "unknown",
     "versionDiffers": "differs from the server"
   },

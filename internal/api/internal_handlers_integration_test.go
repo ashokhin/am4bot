@@ -249,7 +249,16 @@ func TestNodeVersionIsShownToTheAdmin(t *testing.T) {
 		}
 	}
 
-	if resp, body := admin.do(t, http.MethodGet, "/api/admin/version", nil); resp.StatusCode != http.StatusOK || body["version"] == nil {
-		t.Errorf("version = %d %v", resp.StatusCode, body)
+	if resp, body := admin.do(t, http.MethodGet, "/api/admin/version", nil); resp.StatusCode != http.StatusOK || body["version"] == nil || body["orchestrator"] != nil {
+		t.Errorf("version = %d %v, want no orchestrator yet", resp.StatusCode, body)
+	}
+
+	if err := st.RecordOrchestratorHeartbeat(context.Background(), "2.14"); err != nil {
+		t.Fatal(err)
+	}
+
+	_, body := admin.do(t, http.MethodGet, "/api/admin/version", nil)
+	if o, ok := body["orchestrator"].(map[string]any); !ok || o["version"] != "2.14" || o["online"] != true {
+		t.Errorf("orchestrator = %v, want 2.14 online", body["orchestrator"])
 	}
 }

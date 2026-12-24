@@ -587,6 +587,7 @@ scrapes it as the `am4bot-controlplane` job:
 | --- | --- |
 | `am4bot_controlplane_node_operations{status}` | Node operations per status (finished ones within the retention window). |
 | `am4bot_controlplane_oldest_pending_operation_age_seconds` | Age of the oldest pending operation; keeps growing when no orchestrator drains the queue. |
+| `am4bot_controlplane_orchestrator_last_seen_age_seconds` | How long ago the orchestrator last said it was alive (it does every 15 seconds). Missing if it never has. |
 | `am4bot_controlplane_logins_total{method,result}` | Sign-ins by `password`/`passkey` and `success`/`failure`/`banned`. |
 | `am4bot_controlplane_active_login_bans{key_type}` | Login bans in force. |
 | `am4bot_controlplane_users{state}`, `am4bot_controlplane_nodes{state}` | Accounts and nodes by state. |
@@ -594,7 +595,8 @@ scrapes it as the `am4bot-controlplane` job:
 
 Plus the usual `go_*` and `process_*` metrics. `prometheus/alerts.yml`
 fires `Am4botControlPlaneDown`, `Am4botOperationQueueStuck` (oldest
-pending operation over 10 minutes) and
+pending operation over 10 minutes), `Am4botOrchestratorDown` (not seen
+for over 5 minutes) and
 `Am4botControlPlaneDatabaseUnreadable` from these.
 
 ## Health and readiness checks
@@ -630,6 +632,13 @@ doesn't move depending on whatever path the UI happens to be mounted
 under. If your `healthcheck:`/reverse-proxy backend check was written
 before you set `WEB_ROUTE_PREFIX`, it doesn't need to change - it should
 still point at bare `/healthz`/`/readyz`, not the prefixed path.
+
+`orchestrator` listens on no port. While its loop is moving and the database
+answers, it records a heartbeat every 15 seconds: in the database, which is how
+the admin's *All nodes* page and the metric above know whether it is running,
+and by touching `--alive-file`, whose age the compose example's `healthcheck:`
+looks at. One job may take as long as `--operation-timeout` without counting as
+stuck.
 
 ## Configuration reference
 
@@ -673,6 +682,7 @@ still point at bare `/healthz`/`/readyz`, not the prefixed path.
 | `--poll-interval` | | | `10s` | How long to wait between queue polls when there was nothing to do. |
 | `--batch-size` | | | `5` | Max operations claimed per poll. |
 | `--operation-timeout` | `OPERATION_TIMEOUT` | | `10m` | Upper bound on one queued job (a `docker compose` run, image pull included); a job that takes longer is aborted and recorded as failed. A job still marked running after twice this long (its orchestrator process crashed or was killed) goes back to the queue, up to 3 claims in total; after that it is marked failed so a job that keeps killing the orchestrator can't loop forever. A job interrupted by a normal shutdown goes back to the queue immediately. |
+| `--alive-file` | `ALIVE_FILE` | | `/tmp/orchestrator-alive` | File touched every 15 seconds while the process works and reaches the database, for the container's health check. Empty means none. |
 | `--healthy-timeout` | `HEALTHY_TIMEOUT` | | `3m` | How long an update of all nodes waits for one node to become healthy before it stops there. Has to fit into `--operation-timeout` together with pulling the image. |
 | `--prometheus-sd-file` | `PROMETHEUS_SD_FILE` | | unset (disabled) | Path to regenerate a Prometheus `file_sd_config` targets file at after every processed job - see [Metrics](#metrics). |
 

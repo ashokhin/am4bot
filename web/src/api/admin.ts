@@ -10,6 +10,7 @@ import type {
   SetNodeLogLevelRequest,
   UpdateStatus,
   User,
+  ServerVersion,
 } from './types'
 
 export const adminApi = {
@@ -28,7 +29,7 @@ export const adminApi = {
   // previous update is still running.
   updateAllNodes: () => api.post<{ total: number }>('/api/admin/nodes/update-all'),
   // Empty for a build that wasn't given a version.
-  getVersion: () => api.get<{ version: string }>('/api/admin/version'),
+  getVersion: () => api.get<ServerVersion>('/api/admin/version'),
   getUpdateStatus: () => api.get<UpdateStatus>('/api/admin/nodes/update-all'),
   getNode: (id: number) => api.get<AdminNodeView>(`/api/admin/nodes/${id}`),
   listNodeRuns: (id: number, before = 0) => api.get<RunsPage>(`/api/admin/nodes/${id}/runs${before ? `?before=${before}` : ''}`),

@@ -56,6 +56,8 @@ type reconciler struct {
 	// error) since it's optional - see decision #7's Prometheus-labelling
 	// design.
 	prometheusSDFile string
+	// heartbeat is told about every step of the poll loop. May be nil.
+	heartbeat *heartbeat
 }
 
 func defaultHTTPClient() *http.Client {

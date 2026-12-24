@@ -568,11 +568,42 @@ type adminNodeResponse struct {
 type versionResponse struct {
 	// Version is empty for a build that wasn't given one.
 	Version string `json:"version"`
+	// Orchestrator is null if it has never said that it is alive.
+	Orchestrator *orchestratorResponse `json:"orchestrator"`
 }
 
-// handleGetVersion tells the admin which version this apiserver is.
-func (s *Server) handleGetVersion(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, versionResponse{Version: version.Version})
+// orchestratorResponse is what is known about the orchestrator.
+type orchestratorResponse struct {
+	// Version is empty for a build that wasn't given one.
+	Version string    `json:"version"`
+	SeenAt  time.Time `json:"seen_at"`
+	Online  bool      `json:"online"`
+}
+
+// orchestratorOfflineAfter is how old the last heartbeat may be, several times
+// the interval between two.
+const orchestratorOfflineAfter = 2 * time.Minute
+
+// handleGetVersion tells the admin which version this apiserver is, and which
+// one the orchestrator is and whether it is running.
+func (s *Server) handleGetVersion(w http.ResponseWriter, r *http.Request) {
+	resp := versionResponse{Version: version.Version}
+
+	h, err := s.store.GetOrchestratorHeartbeat(r.Context())
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		slog.Error("reading orchestrator heartbeat", "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to get the version")
+
+		return
+	}
+
+	if h != nil {
+		resp.Orchestrator = &orchestratorResponse{
+			Version: h.Version, SeenAt: h.SeenAt, Online: h.AgeSeconds <= orchestratorOfflineAfter.Seconds(),
+		}
+	}
+
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func toAdminNodeResponse(n *store.NodeWithOwner) adminNodeResponse {

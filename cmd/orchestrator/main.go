@@ -73,6 +73,8 @@ var (
 			Envar("HEALTHY_TIMEOUT").Default("3m").Duration()
 	prometheusSDFile = kingpin.Flag("prometheus-sd-file", "Path to regenerate a Prometheus file_sd_config targets file at after every processed operation, labelling each node's scrape target with its owning user_uuid (see apiserver's /api/metrics endpoint). Unset disables this.").
 				Envar("PROMETHEUS_SD_FILE").String()
+	aliveFile = kingpin.Flag("alive-file", "File touched every 15 seconds while the process works and reaches the database, for a container health check that looks at its age. Empty means none.").
+			Envar("ALIVE_FILE").Default("/tmp/orchestrator-alive").String()
 )
 
 func main() {
@@ -120,9 +122,16 @@ func run() error {
 		healthyTimeout:    *healthyTimeout,
 		httpClient:        defaultHTTPClient(),
 		prometheusSDFile:  *prometheusSDFile,
+		heartbeat: &heartbeat{
+			record:     func(ctx context.Context) error { return st.RecordOrchestratorHeartbeat(ctx, version.Version) },
+			file:       *aliveFile,
+			stuckAfter: max(*operationTimeout, *pollInterval) + stuckGrace,
+		},
 	}
 
 	slog.Info(appName+" starting", "version", version.Version, "poll_interval", *pollInterval, "batch_size", *batchSize, "operation_timeout", *operationTimeout)
+
+	go r.heartbeat.run(ctx)
 
 	for {
 		select {
@@ -153,6 +162,8 @@ func run() error {
 // again). If ctx is cancelled partway through the batch, the operations
 // not started yet go back to the queue instead of being failed.
 func (r *reconciler) pollOnce(ctx context.Context, limit int) int {
+	r.heartbeat.progress()
+
 	requeued, abandoned, err := r.store.RequeueStaleOperations(ctx, r.staleOperationAge())
 	if err != nil {
 		slog.Error("requeueing stale operations", "error", err)
@@ -181,6 +192,7 @@ func (r *reconciler) pollOnce(ctx context.Context, limit int) int {
 		}
 
 		r.processOperation(ctx, op)
+		r.heartbeat.progress()
 	}
 
 	return len(ops)
