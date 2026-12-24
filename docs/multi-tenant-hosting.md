@@ -414,9 +414,9 @@ nodes** on the *All nodes* page (`POST /api/admin/nodes/update-all`).
 `docker compose up -d` on a node, which re-pulls the image and recreates the
 container only if the image actually changed, waits for the container to become
 healthy, and only then goes on to the next. If a node doesn't get there within
-`--healthy-timeout`, the update stops: that node is left as it is, the ones
-after it keep the old image, and the page shows which node it was and why.
-Fix the cause and start the update again. "Healthy" means the bot has started
+`--healthy-timeout`, the update stops: that node goes back to the image it was
+healthy with before, the ones after it keep theirs, and the page shows which
+node it was and why. Fix the cause and start the update again. "Healthy" means the bot has started
 and serves its metrics; whether it can still play shows in the
 [run history](#run-history). Notes:
 
@@ -425,6 +425,11 @@ and serves its metrics; whether it can still play shows in the
   Deleting the node deletes the volume.
 - A node that is mid-run when its container is recreated has that run
   interrupted; it starts again at its next scheduled trigger.
+- A node that went back keeps to its old image, also when it is edited, until an
+  update of it succeeds. Until then that image is tagged
+  `am4bot-previous/ambot:node-<id>` (and `am4bot-previous/vpn:node-<id>`), so
+  that a clean-up of unused images doesn't take it. A node that wasn't healthy
+  before the update has nothing to go back to and is left as it is.
 - Disabled nodes are skipped (their containers are stopped). They pick up
   the new image the next time they are enabled.
 - The *All nodes* page shows the server's version and each node's, as its

@@ -99,22 +99,6 @@ func (r *reconciler) startRun(ctx context.Context, op store.NodeOperation) error
 // -d` (enabled) or `stop` (disabled, per Node.Enabled - see its doc
 // comment in migrations/0001_init.sql on why that's not a delete).
 func (r *reconciler) reconcileNode(ctx context.Context, op store.NodeOperation) error {
-	return r.applyNode(ctx, op)
-}
-
-// updateNode is reconcileNode for one step of an update of all nodes: it
-// succeeds only once the node's containers are healthy. A node deleted
-// while waiting for its turn is not a reason to stop the update.
-func (r *reconciler) updateNode(ctx context.Context, op store.NodeOperation) error {
-	if op.NodeID == nil {
-		return nil
-	}
-
-	return r.applyNode(ctx, op, "--wait", "--wait-timeout", strconv.Itoa(int(r.healthyTimeout.Seconds())))
-}
-
-// applyNode does reconcileNode's work, with upArgs added to "up -d".
-func (r *reconciler) applyNode(ctx context.Context, op store.NodeOperation, upArgs ...string) error {
 	if op.NodeID == nil {
 		return errors.New("reconcile operation has no node_id (node may have been deleted before this ran; a delete operation should have been enqueued separately)")
 	}
@@ -124,12 +108,81 @@ func (r *reconciler) applyNode(ctx context.Context, op store.NodeOperation, upAr
 		return fmt.Errorf("fetching provisioning bundle: %w", err)
 	}
 
+	images, err := r.imagesInUse(ctx, bundle.NodeID)
+	if err != nil {
+		return err
+	}
+
+	return r.applyBundle(ctx, bundle, images)
+}
+
+// updateNode is one step of an update of all nodes: it succeeds only once the
+// node's containers are healthy with the current images. Otherwise the node
+// goes back to the ones it was healthy with before. A node deleted while
+// waiting for its turn is not a reason to stop the update.
+func (r *reconciler) updateNode(ctx context.Context, op store.NodeOperation) error {
+	if op.NodeID == nil {
+		return nil
+	}
+
+	bundle, err := r.fetchProvisionBundle(ctx, *op.NodeID)
+	if err != nil {
+		return fmt.Errorf("fetching provisioning bundle: %w", err)
+	}
+
+	if !bundle.Enabled {
+		return r.applyBundle(ctx, bundle, nil)
+	}
+
+	previous, err := r.rememberImages(ctx, bundle)
+	if err != nil {
+		return fmt.Errorf("remembering the current images: %w", err)
+	}
+
+	updateErr := r.applyBundle(ctx, bundle, nil, r.waitArgs()...)
+	if updateErr == nil {
+		r.forgetImages(ctx, bundle.NodeID)
+
+		return nil
+	}
+
+	// Interrupted by a shutdown, it is done again by the next process, which
+	// finds the remembered images.
+	if previous == nil || errors.Is(ctx.Err(), context.Canceled) {
+		return updateErr
+	}
+
+	// The update may have used up all of the operation's time.
+	r.heartbeat.progress()
+
+	backCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), min(r.healthyTimeout+time.Minute, r.operationTimeout))
+	defer cancel()
+
+	switch changed, err := r.goBack(backCtx, bundle, previous); {
+	case err != nil:
+		return fmt.Errorf("%w. Going back to the previous image failed too: %w", updateErr, err)
+	case changed:
+		return fmt.Errorf("%w. The node is back on its previous image and healthy", updateErr)
+	default:
+		return fmt.Errorf("%w. The node still runs its previous image", updateErr)
+	}
+}
+
+// waitArgs makes "docker compose up" wait until the containers are healthy.
+func (r *reconciler) waitArgs() []string {
+	return []string{"--wait", "--wait-timeout", strconv.Itoa(int(r.healthyTimeout.Seconds()))}
+}
+
+// applyBundle renders the node's directory and starts its containers, with
+// upArgs added to "up -d", or stops them if the node is disabled. images
+// replaces the image of the compose services it names, see writeComposeFiles.
+func (r *reconciler) applyBundle(ctx context.Context, bundle *api.ProvisionResponse, images map[string]string, upArgs ...string) error {
 	dir := r.nodeDir(bundle.NodeID)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("creating node directory: %w", err)
 	}
 
-	if err := r.writeComposeFiles(dir, bundle); err != nil {
+	if err := r.writeComposeFiles(dir, bundle, images); err != nil {
 		return fmt.Errorf("rendering compose files: %w", err)
 	}
 
@@ -173,6 +226,8 @@ func (r *reconciler) deleteNode(ctx context.Context, op store.NodeOperation) err
 	if err := r.runComposeCommand(ctx, composePath, project, nil, "down", "--volumes"); err != nil {
 		return err
 	}
+
+	r.forgetImages(ctx, nodeID)
 
 	if err := os.RemoveAll(dir); err != nil {
 		return fmt.Errorf("removing node directory: %w", err)

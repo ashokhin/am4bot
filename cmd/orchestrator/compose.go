@@ -88,7 +88,10 @@ const ovpnFileName = "expressvpn.ovpn"
 // Ansible-based design used, this lives on disk for as long as the node
 // exists, since docker compose needs it on every up/stop/restart, not
 // just once at creation.
-func (r *reconciler) writeComposeFiles(dir string, bundle *api.ProvisionResponse) error {
+//
+// images replaces the image of the services it names with a local one, which
+// is not pulled; nil for the configured ones.
+func (r *reconciler) writeComposeFiles(dir string, bundle *api.ProvisionResponse, images map[string]string) error {
 	compose := composeFile{
 		Services: map[string]composeService{},
 		Volumes:  map[string]struct{}{profileVolumeName: {}},
@@ -146,6 +149,14 @@ func (r *reconciler) writeComposeFiles(dir string, bundle *api.ProvisionResponse
 	}
 
 	compose.Services[ambotServiceName] = ambotSvc
+
+	for service, image := range images {
+		if svc, ok := compose.Services[service]; ok {
+			svc.Image = image
+			svc.PullPolicy = "never"
+			compose.Services[service] = svc
+		}
+	}
 
 	data, err := yaml.Marshal(compose)
 	if err != nil {

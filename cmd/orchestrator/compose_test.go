@@ -15,10 +15,16 @@ import (
 func renderCompose(t *testing.T, bundle *api.ProvisionResponse) composeFile {
 	t.Helper()
 
+	return renderComposeWithImages(t, bundle, nil)
+}
+
+func renderComposeWithImages(t *testing.T, bundle *api.ProvisionResponse, images map[string]string) composeFile {
+	t.Helper()
+
 	dir := t.TempDir()
 	r := &reconciler{ambotImage: "example/ambot:latest", vpnImage: "example/gluetun:v3", ambotPullPolicy: "always", ambotMemoryLimit: "2g", ambotConfigAPIURL: "http://host.docker.internal:8081"}
 
-	if err := r.writeComposeFiles(dir, bundle); err != nil {
+	if err := r.writeComposeFiles(dir, bundle, images); err != nil {
 		t.Fatalf("writeComposeFiles: %v", err)
 	}
 
@@ -33,6 +39,18 @@ func renderCompose(t *testing.T, bundle *api.ProvisionResponse) composeFile {
 	}
 
 	return c
+}
+
+// After a failed update a node keeps to local images, which must not be pulled.
+// The VPN may be gone since they were remembered.
+func TestComposeWithPreviousImages(t *testing.T) {
+	c := renderComposeWithImages(t, &api.ProvisionResponse{
+		NodeID: 1, ContainerName: "ambot-node-1", PrometheusPort: 9201, Timezone: "UTC",
+	}, map[string]string{"ambot": "previous/ambot:node-1", "vpn": "previous/vpn:node-1"})
+
+	if len(c.Services) != 1 || c.Services["ambot"].Image != "previous/ambot:node-1" || c.Services["ambot"].PullPolicy != "never" {
+		t.Errorf("services = %+v, want only ambot with its previous image", c.Services)
+	}
 }
 
 // A node with a VPN region: ambot joins the vpn service's network. That has
