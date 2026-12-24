@@ -576,7 +576,7 @@ listener (`:8081`), never the public one, and the bundled Prometheus
 scrapes it as the `am4bot-controlplane` job:
 
 | Metric | Meaning |
-|---|---|
+| --- | --- |
 | `am4bot_controlplane_node_operations{status}` | Node operations per status (finished ones within the retention window). |
 | `am4bot_controlplane_oldest_pending_operation_age_seconds` | Age of the oldest pending operation; keeps growing when no orchestrator drains the queue. |
 | `am4bot_controlplane_logins_total{method,result}` | Sign-ins by `password`/`passkey` and `success`/`failure`/`banned`. |
