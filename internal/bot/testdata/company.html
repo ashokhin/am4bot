@@ -1,0 +1,56 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>company fixture</title></head>
+<body>
+<!--
+  A stand-in for the game's "Company, staff & highscore" pop-up, built from
+  the selectors in internal/model/css.go. Raising a salary gives more morale
+  than lowering it takes away, which is what the bot relies on to raise the
+  morale without paying more. Every click is recorded in window.orders.
+-->
+<div id="smallMainMenu"><div id="mapAcList" onclick="openCompany()">Company</div></div>
+<div id="popup" style="display:none">
+  <span onclick="closePop();document.getElementById('rewardPopup').style.display='none';">close</span>
+  <button id="popBtn1">Company</button>
+  <button id="popBtn2" onclick="document.getElementById('staff').style.display='block'">Staff</button>
+  <div class="text-secondary">Rank: 1,979</div>
+  <div id="staff" style="display:none">
+    <span id="tPoints">4</span>
+  </div>
+</div>
+<div id="rewardPopup"></div>
+<script>
+  const staff = {
+    pilot: { salary: 200, morale: 100 },
+    crew: { salary: 150, morale: 85 },
+    engineer: { salary: 250, morale: 100 },
+    tech: { salary: 225, morale: 100 },
+  };
+  window.orders = [];
+
+  for (const [name, s] of Object.entries(staff)) {
+    document.getElementById('staff').insertAdjacentHTML('beforeend', `
+      <div id="${name}_main"><table><tbody>
+        <tr><td>$ <span id="${name}Salary"></span></td></tr>
+        <tr><td><span id="${name}Morale"></span></td></tr>
+        <tr><td><button onclick="change('${name}', 1)">up</button></td><td><button onclick="change('${name}', -1)">down</button></td></tr>
+      </tbody></table></div>`);
+    show(name);
+  }
+
+  function show(name) {
+    document.getElementById(name + 'Salary').textContent = staff[name].salary;
+    document.getElementById(name + 'Morale').textContent = staff[name].morale + '%';
+  }
+  function change(name, direction) {
+    const s = staff[name];
+    s.salary = Math.round(s.salary * (direction > 0 ? 1.05 : 0.94));
+    s.morale = Math.min(100, s.morale + (direction > 0 ? 5 : -2));
+    window.orders.push(`${name} ${direction > 0 ? 'up' : 'down'}`);
+    show(name);
+  }
+  function openCompany() { document.getElementById('popup').style.display = 'block'; }
+  function closePop() { document.getElementById('popup').style.display = 'none'; window.popupClosed = true; }
+</script>
+</body>
+</html>

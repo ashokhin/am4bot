@@ -1,0 +1,45 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>sign-in fixture</title></head>
+<body>
+<!--
+  A stand-in for the game's start page, built from the selectors in
+  internal/model/css.go: the sign-in form, or the "Banking" button and its
+  pop-up once signed in. "?signed-in" is a session saved earlier. Submitted
+  credentials are kept in localStorage, as the page is reloaded afterwards.
+-->
+<div class="preloader exo xl-text" style="display:none">Loading</div>
+<div id="start">
+  <button class="play-now" onclick="document.getElementById('welcome').style.display='block'">Play free now</button>
+  <div id="welcome" style="display:none">
+    <button onclick="login('show');">Log in</button>
+    <div id="form" style="display:none">
+      <input id="lEmail"><input id="lPass" type="password"><input id="remember" type="checkbox">
+      <button id="btnLogin" onclick="submitLogin()">Log in</button>
+    </div>
+  </div>
+</div>
+<ul id="game"><li class="text-center" onclick="popup('banking.php','Banking');">Banking</li></ul>
+<div id="popup" style="display:none">
+  <span onclick="closePop();document.getElementById('rewardPopup').style.display='none';">close</span>
+  <div id="bankingAction"><table><tbody>
+    <tr><td>Airline account</td><td>$ 1,000,000</td></tr>
+    <tr><td>Savings</td><td>$ 250,000</td></tr>
+  </tbody></table></div>
+</div>
+<div id="rewardPopup"></div>
+<script>
+  const signedIn = location.search === '?signed-in' || localStorage.getItem('password') === 'right';
+  document.getElementById(signedIn ? 'start' : 'game').style.display = 'none';
+
+  function login() { document.getElementById('form').style.display = 'block'; }
+  function submitLogin() {
+    localStorage.setItem('user', document.getElementById('lEmail').value);
+    localStorage.setItem('password', document.getElementById('lPass').value);
+    localStorage.setItem('remember', document.getElementById('remember').checked);
+  }
+  function popup() { document.getElementById('popup').style.display = 'block'; }
+  function closePop() { document.getElementById('popup').style.display = 'none'; window.popupClosed = true; }
+</script>
+</body>
+</html>

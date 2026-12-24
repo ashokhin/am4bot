@@ -1,0 +1,29 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>alliance fixture</title></head>
+<body>
+<!--
+  A stand-in for the game's "Alliance" pop-up, built from the selectors in
+  internal/model/css.go. The player's own row is the highlighted one. With
+  "?no-alliance" the pop-up has no members.
+-->
+<div id="flightInfo"><span onclick="popup('alliance.php','Alliance');">Alliance</span></div>
+<div id="popup" style="display:none">
+  <span onclick="closePop();document.getElementById('rewardPopup').style.display='none';">close</span>
+  <div id="member-container"></div>
+</div>
+<div id="rewardPopup"></div>
+<script>
+  function popup() {
+    if (location.search !== '?no-alliance') {
+      document.getElementById('member-container').innerHTML = `<table><tbody>
+        <tr class="td-sort"><td>Somebody</td><td>$ 1</td><td>$ 2</td><td>$ 3</td><td></td><td>4</td><td></td><td>$ 5</td></tr>
+        <tr class="td-sort bg-light"><td>Me</td><td>$ 8,224</td><td>$ 19,394,448</td><td>$ 66,074</td><td></td><td>262,881</td><td></td><td>$ 2,031</td></tr>
+      </tbody></table>`;
+    }
+    document.getElementById('popup').style.display = 'block';
+  }
+  function closePop() { document.getElementById('popup').style.display = 'none'; window.popupClosed = true; }
+</script>
+</body>
+</html>

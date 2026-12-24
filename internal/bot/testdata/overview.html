@@ -1,0 +1,49 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>overview fixture</title></head>
+<body>
+<!--
+  A stand-in for the game's "Overview" pop-up, built from the selectors in
+  internal/model/css.go. They count children, so the empty elements matter.
+-->
+<div id="flightInfo"><div id="flightInfoSecContainer">
+  <button onclick="popup('overview.php','Overview');">Overview</button>
+</div></div>
+<div id="popup" style="display:none">
+  <span onclick="closePop();document.getElementById('rewardPopup').style.display='none';">close</span>
+  <div id="popContent">
+    <div></div><div></div><div></div>
+    <div class="col-6">90% Airline reputation</div>
+    <div class="col-6">88% Cargo reputation</div>
+    <div></div>
+    <div class="col-sm-6"><table><tbody>
+      <tr><td>Fleet</td></tr>
+      <tr><td>Name</td><td>Test Air</td></tr>
+      <tr><td>Fleet size</td><td>1,406</td></tr>
+      <tr><td>Pending delivery</td><td>4</td></tr>
+      <tr><td>Routes</td><td>1,400</td></tr>
+      <tr><td>Hubs</td><td>7</td></tr>
+      <tr><td>Pending maintenance</td><td>24</td></tr>
+      <tr><td>Other</td><td>-</td></tr>
+      <tr><td>Hangar capacity</td><td>1,415</td></tr>
+    </tbody></table></div>
+    <div class="col-sm-6"><table><tbody>
+      <tr><td>Stats</td></tr>
+      <tr><td>In flight</td><td>381</td></tr>
+      <tr><td>Share price</td><td>$ 8,224.97</td></tr>
+      <tr><td>Flights operated</td><td>346,101</td></tr>
+      <tr><td>Economy</td><td>15,283,830</td></tr>
+      <tr><td>Business</td><td>4,010,239</td></tr>
+      <tr><td>First</td><td>2,275,740</td></tr>
+      <tr><td>Large cargo</td><td>636,211,000 Lbs</td></tr>
+      <tr><td>Heavy cargo</td><td>635,925,000 Lbs</td></tr>
+    </tbody></table></div>
+  </div>
+</div>
+<div id="rewardPopup"></div>
+<script>
+  function popup() { document.getElementById('popup').style.display = 'block'; }
+  function closePop() { document.getElementById('popup').style.display = 'none'; window.popupClosed = true; }
+</script>
+</body>
+</html>

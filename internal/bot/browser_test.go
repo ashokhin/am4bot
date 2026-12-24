@@ -40,7 +40,12 @@ func chromeForTests(t *testing.T) string {
 func browserAt(t *testing.T, fixture string) context.Context {
 	t.Helper()
 
-	srv := httptest.NewServer(http.FileServer(http.Dir("testdata")))
+	files := http.FileServer(http.Dir("testdata"))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// alliance_detail.php would be offered as a download otherwise.
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		files.ServeHTTP(w, r)
+	}))
 	t.Cleanup(srv.Close)
 
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
