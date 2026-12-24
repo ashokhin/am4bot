@@ -27,6 +27,7 @@ export function AdminNodesPage() {
   const [confirmUpdateOpen, setConfirmUpdateOpen] = useState(false)
   const [starting, setStarting] = useState(false)
   const [update, setUpdate] = useState<UpdateStatus | undefined>(undefined)
+  const [serverVersion, setServerVersion] = useState('')
   const updating = update?.state === 'running'
 
   const loadUpdate = useCallback(
@@ -41,6 +42,15 @@ export function AdminNodesPage() {
   )
 
   useEffect(() => void loadUpdate(), [loadUpdate])
+
+  useEffect(() => {
+    adminApi
+      .getVersion()
+      .then((v) => setServerVersion(v.version))
+      .catch(() => {
+        /* best-effort - purely informational */
+      })
+  }, [])
 
   useEffect(() => {
     if (!updating) {
@@ -80,7 +90,12 @@ export function AdminNodesPage() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-2xl font-semibold">{t('adminNodes.title')}</h1>
+        <div>
+          <h1 className="text-2xl font-semibold">{t('adminNodes.title')}</h1>
+          {serverVersion && (
+            <p className="text-sm text-muted-foreground">{t('adminNodes.serverVersion', { version: serverVersion })}</p>
+          )}
+        </div>
         <Button variant="outline" disabled={starting || updating} onClick={() => setConfirmUpdateOpen(true)} data-testid="update-all-nodes">
           {t('adminNodes.updateAll.button')}
         </Button>
@@ -105,6 +120,7 @@ export function AdminNodesPage() {
               {/* Hidden below sm -- the row navigates to the node's own
                   detail page, which shows the full service list. */}
               <TableHead className="hidden sm:table-cell">{t('adminNodes.table.services')}</TableHead>
+              <TableHead className="hidden sm:table-cell">{t('adminNodes.table.version')}</TableHead>
               <TableHead>{t('adminNodes.table.status')}</TableHead>
             </TableRow>
           </TableHeader>
@@ -123,6 +139,9 @@ export function AdminNodesPage() {
                 </TableCell>
                 <TableCell className="hidden max-w-72 truncate text-muted-foreground sm:table-cell">
                   {node.services.join(', ') || '—'}
+                </TableCell>
+                <TableCell className="hidden whitespace-nowrap sm:table-cell">
+                  <AmbotVersion version={node.ambot_version} serverVersion={serverVersion} />
                 </TableCell>
                 <TableCell>
                   <Badge variant={node.enabled ? 'success' : 'secondary'}>
@@ -176,4 +195,24 @@ function UpdateProgress({ update }: { update: UpdateStatus }) {
     default:
       return null
   }
+}
+
+/** The bot's version, marked when it isn't the server's: both are released together. */
+function AmbotVersion({ version, serverVersion }: { version: string | null; serverVersion: string }) {
+  const { t } = useTranslation()
+
+  if (!version) {
+    return <span className="text-muted-foreground">{t('adminNodes.versionUnknown')}</span>
+  }
+
+  return (
+    <>
+      {version}
+      {serverVersion && version !== serverVersion && (
+        <Badge variant="outline" className="ml-2">
+          {t('adminNodes.versionDiffers')}
+        </Badge>
+      )}
+    </>
+  )
 }

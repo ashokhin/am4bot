@@ -27,6 +27,8 @@ export const adminApi = {
   // internal/api/admin_handlers.go's handleUpdateAllNodes. 409 while the
   // previous update is still running.
   updateAllNodes: () => api.post<{ total: number }>('/api/admin/nodes/update-all'),
+  // Empty for a build that wasn't given a version.
+  getVersion: () => api.get<{ version: string }>('/api/admin/version'),
   getUpdateStatus: () => api.get<UpdateStatus>('/api/admin/nodes/update-all'),
   getNode: (id: number) => api.get<AdminNodeView>(`/api/admin/nodes/${id}`),
   listNodeRuns: (id: number, before = 0) => api.get<RunsPage>(`/api/admin/nodes/${id}/runs${before ? `?before=${before}` : ''}`),

@@ -76,9 +76,12 @@ type Node struct {
 	// ambot presents to apiserver's internal config endpoint. Nil until
 	// the orchestrator's first reconcile mints one (see
 	// SetNodeConfigToken).
-	ConfigTokenEnc *string   `db:"config_token_enc"`
-	CreatedAt      time.Time `db:"created_at"`
-	UpdatedAt      time.Time `db:"updated_at"`
+	ConfigTokenEnc *string `db:"config_token_enc"`
+	// AmbotVersion is what the node's ambot named when it last fetched its
+	// config, nil if it never has or is too old to say.
+	AmbotVersion *string   `db:"ambot_version"`
+	CreatedAt    time.Time `db:"created_at"`
+	UpdatedAt    time.Time `db:"updated_at"`
 }
 
 // NewNodeParams groups the fields a caller supplies when creating a node;
@@ -173,7 +176,7 @@ const nodeColumns = `
 	id, user_id, name, game_url, game_username, game_password_enc,
 	services, cron_schedules, cron_jitter_seconds, timeout_seconds, extra_config, timezone,
 	enabled, is_default, container_name, prometheus_port, target_host, config_token_enc,
-	created_at, updated_at
+	ambot_version, created_at, updated_at
 `
 
 // nodeColumnsPrefixed is nodeColumns with an explicit "n." table
@@ -184,7 +187,7 @@ const nodeColumnsPrefixed = `
 	n.id, n.user_id, n.name, n.game_url, n.game_username, n.game_password_enc,
 	n.services, n.cron_schedules, n.cron_jitter_seconds, n.timeout_seconds, n.extra_config, n.timezone,
 	n.enabled, n.is_default, n.container_name, n.prometheus_port, n.target_host, n.config_token_enc,
-	n.created_at, n.updated_at
+	n.ambot_version, n.created_at, n.updated_at
 `
 
 // ListNodesByUser returns every node belonging to userID, oldest first (so
@@ -287,20 +290,6 @@ func (s *Store) ListAllNodesWithOwner(ctx context.Context) ([]NodeWithOwner, err
 	return nodes, nil
 }
 
-// ListEnabledNodeIDs returns the id of every enabled node across every
-// user. Disabled nodes are deliberately left out: their containers are
-// stopped, and reconciling one only re-runs `stop`, so there's nothing for
-// a newly published image to update.
-func (s *Store) ListEnabledNodeIDs(ctx context.Context) ([]int64, error) {
-	var ids []int64
-
-	if err := s.db.SelectContext(ctx, &ids, `SELECT id FROM nodes WHERE enabled ORDER BY id`); err != nil {
-		return nil, fmt.Errorf("listing enabled nodes: %w", err)
-	}
-
-	return ids, nil
-}
-
 // GetNodeWithOwner is the single-row form of ListAllNodesWithOwner - for
 // the admin's read-only node detail screen. Admin-only, same caveat as
 // ListAllNodesWithOwner: never scope a regular user's request through
@@ -363,6 +352,16 @@ func (s *Store) AssignNodeTarget(ctx context.Context, id int64, host string) err
 	}
 
 	return checkRowsAffected(res, "node")
+}
+
+// SetNodeAmbotVersion records which version a node's ambot runs, nil for
+// unknown.
+func (s *Store) SetNodeAmbotVersion(ctx context.Context, id int64, version *string) error {
+	if _, err := s.db.ExecContext(ctx, `UPDATE nodes SET ambot_version = $2 WHERE id = $1`, id, version); err != nil {
+		return fmt.Errorf("recording version of node %d: %w", id, err)
+	}
+
+	return nil
 }
 
 // SetNodeConfigToken stores tokenEnc (already AES-256-GCM ciphertext, see

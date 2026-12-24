@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -36,6 +37,13 @@ func (s *Server) handleInternalGetNodeConfig(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	if v := ambotVersion(r); !equalVersions(v, n.AmbotVersion) {
+		// only shown to the admin, so not a reason to refuse the config
+		if err := s.store.SetNodeAmbotVersion(r.Context(), n.ID, v); err != nil {
+			slog.Error("recording ambot version", "node_id", n.ID, "error", err)
+		}
+	}
+
 	cfg, err := s.buildNodeConfig(n)
 	if err != nil {
 		slog.Error("building node config", "node_id", n.ID, "error", err)
@@ -45,6 +53,30 @@ func (s *Server) handleInternalGetNodeConfig(w http.ResponseWriter, r *http.Requ
 	}
 
 	writeJSON(w, http.StatusOK, cfg)
+}
+
+// ambotUserAgent matches the User-Agent ambot fetches its config with.
+var ambotUserAgent = regexp.MustCompile(`^ambot/([0-9A-Za-z][0-9A-Za-z._+-]{0,63})$`)
+
+// ambotVersion returns the version the calling ambot names, nil if it is too
+// old to name one.
+func ambotVersion(r *http.Request) *string {
+	m := ambotUserAgent.FindStringSubmatch(r.UserAgent())
+	if m == nil {
+		return nil
+	}
+
+	return &m[1]
+}
+
+// equalVersions reports whether a and b name the same version, or neither
+// names one.
+func equalVersions(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+
+	return *a == *b
 }
 
 // nodeFromToken looks up the node an internal request's path names and checks

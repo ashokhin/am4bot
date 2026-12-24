@@ -45,9 +45,15 @@ RUN go mod download
 COPY . .
 COPY --from=web-build /src/web/dist internal/webui/dist
 
-RUN CGO_ENABLED=0 go build -o /out/apiserver ./cmd/apiserver \
-    && CGO_ENABLED=0 go build -o /out/orchestrator ./cmd/orchestrator \
-    && CGO_ENABLED=0 go build -o /out/rotatekey ./cmd/rotatekey
+# version stamped into the binaries via ldflags
+ARG VERSION=docker
+ARG REVISION=unknown
+
+RUN mkdir /out && CGO_ENABLED=0 go build \
+        -ldflags " \
+          -X github.com/prometheus/common/version.Version=${VERSION} \
+          -X github.com/prometheus/common/version.Revision=${REVISION}" \
+        -o /out/ ./cmd/apiserver ./cmd/orchestrator ./cmd/rotatekey
 
 FROM alpine:3.25.1
 

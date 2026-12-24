@@ -267,6 +267,8 @@ export interface UpdateStatus {
 export interface AdminNodeView extends Node {
   owner_login: string
   owner_uuid: string
+  // The bot's version as of its last config fetch, null if unknown.
+  ambot_version: string | null
 }
 
 // PUT /api/admin/nodes/{id}/log-level - the one field of another user's

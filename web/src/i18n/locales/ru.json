@@ -394,7 +394,8 @@
       "owner": "Владелец",
       "name": "Название",
       "services": "Сервисы",
-      "status": "Статус"
+      "status": "Статус",
+      "version": "Версия бота"
     },
     "diagnostics": {
       "title": "Диагностика",
@@ -421,7 +422,10 @@
     },
     "detail": {
       "ownerUuid": "UUID владельца"
-    }
+    },
+    "serverVersion": "Версия сервера: {{version}}",
+    "versionUnknown": "неизвестна",
+    "versionDiffers": "не как у сервера"
   },
   "adminUserDetail": {
     "deleted": "Пользователь «{{login}}» удалён.",

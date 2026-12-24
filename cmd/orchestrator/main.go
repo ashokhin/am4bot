@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/alecthomas/kingpin/v2"
+	"github.com/prometheus/common/version"
 
 	"github.com/ashokhin/am4bot/internal/store"
 )
@@ -75,6 +76,7 @@ var (
 )
 
 func main() {
+	kingpin.Version(version.Print(appName))
 	kingpin.Parse()
 
 	if *operationTimeout <= 0 {
@@ -120,7 +122,7 @@ func run() error {
 		prometheusSDFile:  *prometheusSDFile,
 	}
 
-	slog.Info(appName+" starting", "poll_interval", *pollInterval, "batch_size", *batchSize, "operation_timeout", *operationTimeout)
+	slog.Info(appName+" starting", "version", version.Version, "poll_interval", *pollInterval, "batch_size", *batchSize, "operation_timeout", *operationTimeout)
 
 	for {
 		select {

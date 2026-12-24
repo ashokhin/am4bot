@@ -102,6 +102,10 @@ export function AdminNodeDetailPage() {
             <Label>{t('common.timezone')}</Label>
             <p className="text-sm">{node.timezone}</p>
           </div>
+          <div>
+            <Label>{t('adminNodes.table.version')}</Label>
+            <p className="text-sm">{node.ambot_version ?? t('adminNodes.versionUnknown')}</p>
+          </div>
         </CardContent>
       </Card>
 

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/common/version"
 
 	"github.com/ashokhin/am4bot/internal/auth"
 	"github.com/ashokhin/am4bot/internal/store"
@@ -559,6 +560,19 @@ type adminNodeResponse struct {
 	nodeResponse
 	OwnerLogin string `json:"owner_login"`
 	OwnerUUID  string `json:"owner_uuid"`
+	// AmbotVersion is the version of the node's bot, null if unknown.
+	AmbotVersion *string `json:"ambot_version"`
+}
+
+// versionResponse is GET /api/admin/version's response.
+type versionResponse struct {
+	// Version is empty for a build that wasn't given one.
+	Version string `json:"version"`
+}
+
+// handleGetVersion tells the admin which version this apiserver is.
+func (s *Server) handleGetVersion(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, versionResponse{Version: version.Version})
 }
 
 func toAdminNodeResponse(n *store.NodeWithOwner) adminNodeResponse {
@@ -566,6 +580,7 @@ func toAdminNodeResponse(n *store.NodeWithOwner) adminNodeResponse {
 		nodeResponse: toNodeResponse(&n.Node),
 		OwnerLogin:   n.OwnerLogin,
 		OwnerUUID:    n.OwnerUUID.String(),
+		AmbotVersion: n.AmbotVersion,
 	}
 }
 

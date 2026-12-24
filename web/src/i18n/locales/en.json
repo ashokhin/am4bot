@@ -392,7 +392,8 @@
       "owner": "Owner",
       "name": "Name",
       "services": "Services",
-      "status": "Status"
+      "status": "Status",
+      "version": "Bot version"
     },
     "diagnostics": {
       "title": "Diagnostics",
@@ -419,7 +420,10 @@
     },
     "detail": {
       "ownerUuid": "Owner UUID"
-    }
+    },
+    "serverVersion": "Server version: {{version}}",
+    "versionUnknown": "unknown",
+    "versionDiffers": "differs from the server"
   },
   "adminUserDetail": {
     "deleted": "User \"{{login}}\" deleted.",

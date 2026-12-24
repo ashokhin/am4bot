@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"github.com/prometheus/common/version"
 )
 
 // apiSource holds the connection details for fetching a node's config
@@ -54,6 +56,15 @@ func NewFromAPI(baseURL string, nodeID int64, token string) (*Config, error) {
 	return c, nil
 }
 
+// buildVersion returns the version stamped into this binary, or "dev".
+func buildVersion() string {
+	if version.Version == "" {
+		return "dev"
+	}
+
+	return version.Version
+}
+
 // loadFromAPI fetches the current config from apiserver and, if its raw
 // JSON differs from the last successful fetch, replaces *c with the
 // freshly parsed value - the same "build a fresh Config, then swap it
@@ -68,6 +79,8 @@ func (c *Config) loadFromAPI() (bool, error) {
 		return false, fmt.Errorf("building request: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+c.apiSrc.token)
+	// shown to the admin; see internal/api's ambotVersion
+	req.Header.Set("User-Agent", "ambot/"+buildVersion())
 
 	resp, err := c.apiSrc.httpClient.Do(req)
 	if err != nil {

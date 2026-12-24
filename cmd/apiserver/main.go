@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/alecthomas/kingpin/v2"
+	"github.com/prometheus/common/version"
 
 	"github.com/ashokhin/am4bot/internal/api"
 	"github.com/ashokhin/am4bot/internal/auth"
@@ -80,10 +81,13 @@ var (
 const retentionInterval = time.Hour
 
 func main() {
+	kingpin.Version(version.Print(appName))
 	kingpin.Parse()
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
+
+	slog.Info("build info", "version", version.Version, "revision", version.GetRevision())
 
 	if err := run(); err != nil {
 		slog.Error("fatal error", "error", err)

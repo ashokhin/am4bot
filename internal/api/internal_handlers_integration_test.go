@@ -206,3 +206,50 @@ func TestInternalConfigColumnsOverrideExtraConfig(t *testing.T) {
 		t.Fatalf("FuelCriticalPercent = %v, want 7 from extra_config", cfg.FuelCriticalPercent)
 	}
 }
+
+func TestNodeVersionIsShownToTheAdmin(t *testing.T) {
+	srv, admin, st, enc := testServerWithDeps(t)
+	n := mustCreateNodeWithToken(t, st, enc, "node-secret-token")
+
+	mustCreateAdmin(t, st, "admin1", "adminpass123")
+	loginUser(t, admin, "admin1", "adminpass123")
+
+	path := "/api/admin/nodes/" + strconv.FormatInt(n.ID, 10)
+
+	for _, tt := range []struct {
+		userAgent string
+		want      any
+	}{
+		{"Go-http-client/1.1", nil},
+		{"ambot/2.14", "2.14"},
+		{"ambot/2.15-3-gabc", "2.15-3-gabc"},
+		{"ambot/<script>", nil},
+	} {
+		req, err := http.NewRequest(http.MethodGet, srv.URL+"/internal/nodes/"+strconv.FormatInt(n.ID, 10)+"/config", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		req.Header.Set("Authorization", "Bearer node-secret-token")
+		req.Header.Set("User-Agent", tt.userAgent)
+
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: config = %d, want 200", tt.userAgent, resp.StatusCode)
+		}
+
+		if _, body := admin.do(t, http.MethodGet, path, nil); body["ambot_version"] != tt.want {
+			t.Errorf("%s: ambot_version = %v, want %v", tt.userAgent, body["ambot_version"], tt.want)
+		}
+	}
+
+	if resp, body := admin.do(t, http.MethodGet, "/api/admin/version", nil); resp.StatusCode != http.StatusOK || body["version"] == nil {
+		t.Errorf("version = %d %v", resp.StatusCode, body)
+	}
+}

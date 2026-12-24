@@ -416,6 +416,9 @@ and serves its metrics; whether it can still play shows in the
   interrupted; it starts again at its next scheduled trigger.
 - Disabled nodes are skipped (their containers are stopped). They pick up
   the new image the next time they are enabled.
+- The *All nodes* page shows the server's version and each node's, as its
+  `ambot` named it when it last fetched its config (at every run), and marks
+  the nodes that differ from the server.
 - Other changes to nodes are still carried out while an update is going on.
 - If `AMBOT_PULL_POLICY` is `never` or `missing`, nothing is re-pulled and
   this does not update anything.

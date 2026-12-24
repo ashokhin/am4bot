@@ -110,6 +110,9 @@ jobs:
         context: .
         file: ./Dockerfile.controlplane
         load: true
+        build-args: |
+          VERSION=${{ github.ref_name }}
+          REVISION=${{ github.sha }}
         tags: scan-me
         labels: ${{ steps.meta.outputs.labels }}
 
@@ -129,5 +132,8 @@ jobs:
         context: .
         file: ./Dockerfile.controlplane
         push: true
+        build-args: |
+          VERSION=${{ github.ref_name }}
+          REVISION=${{ github.sha }}
         tags: ${{ steps.meta.outputs.tags }}
         labels: ${{ steps.meta.outputs.labels }}
