@@ -252,6 +252,13 @@ password: "your_password_here"
 > refreshed and the remaining services still run. The run as a whole counts as failed
 > (`up` is `0`), and `am4_service_consecutive_failures` shows which service it was.
 >
+> For every failure the bot saves a screenshot (`page.png`), the page (`page.html`) and the
+> error (`error.txt`) to `am4bot/failures` in the user's cache directory, and keeps the last
+> 10. To get them out of a container:
+> `docker cp <container>:/home/ambot/.cache/am4bot/failures .`
+> They show your game account, so look through them before you share them, for example in
+> an issue.
+>
 > The first run begins as soon as the bot starts. The metrics endpoint already answers
 > during it, but the bot's own metrics (`up` and `am4_*`) appear when that run ends.
 > A value that the bot has not read yet, because the run failed or the service that reads

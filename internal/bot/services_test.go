@@ -35,9 +35,10 @@ func TestRunServicesContinuesAfterAFailure(t *testing.T) {
 		"depart":        record("depart", nil),
 	}
 
-	failed, err := runServices(t.Context(), []string{"company_stats", "no_such_service", "hubs", "buy_fuel", "depart"}, services, record("recover", nil))
+	failed, err := runServices(t.Context(), []string{"company_stats", "no_such_service", "hubs", "buy_fuel", "depart"}, services,
+		func(name string, err error) { calls = append(calls, "failed "+name) }, record("recover", nil))
 
-	want := []string{"company_stats", "recover", "hubs", "recover", "recover", "depart"}
+	want := []string{"company_stats", "failed company_stats", "recover", "hubs", "failed hubs", "recover", "failed buy_fuel", "recover", "depart"}
 	if !slices.Equal(calls, want) {
 		t.Errorf("calls = %v, want %v", calls, want)
 	}
@@ -60,7 +61,8 @@ func TestRunServicesReturnsNilWhenAllSucceed(t *testing.T) {
 		return nil
 	}
 
-	if _, err := runServices(t.Context(), []string{"depart"}, map[string]service{"depart": ok}, recoverPage); err != nil {
+	if _, err := runServices(t.Context(), []string{"depart"}, map[string]service{"depart": ok},
+		func(string, error) { t.Error("a failure was reported") }, recoverPage); err != nil {
 		t.Errorf("error = %v, want nil", err)
 	}
 }
@@ -85,6 +87,9 @@ func TestRunServicesStopsWhenItCannotGoOn(t *testing.T) {
 			defer cancel()
 
 			recovered := false
+
+			var reported []string
+
 			services := map[string]service{
 				"hubs": func(ctx context.Context) error {
 					if tt.endRun {
@@ -102,7 +107,7 @@ func TestRunServicesStopsWhenItCannotGoOn(t *testing.T) {
 				},
 			}
 
-			failed, err := runServices(ctx, []string{"hubs", "depart"}, services, func(context.Context) error {
+			failed, err := runServices(ctx, []string{"hubs", "depart"}, services, func(name string, _ error) { reported = append(reported, name) }, func(context.Context) error {
 				recovered = true
 
 				return tt.recoverErr
@@ -110,6 +115,10 @@ func TestRunServicesStopsWhenItCannotGoOn(t *testing.T) {
 
 			if !errors.Is(err, tt.wantErr) || recovered != tt.wantRecover {
 				t.Errorf("error = %v, recovered = %v; want %v, %v", err, recovered, tt.wantErr, tt.wantRecover)
+			}
+
+			if !slices.Equal(reported, []string{"hubs"}) {
+				t.Errorf("reported failures = %v, want only hubs", reported)
 			}
 
 			if _, ran := failed["depart"]; ran || !failed["hubs"] {

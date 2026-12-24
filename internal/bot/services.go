@@ -17,9 +17,10 @@ type service func(context.Context) error
 // runServices runs the named services in order. One that fails doesn't stop
 // the rest: recoverPage puts the page back into a known state (the failed
 // service may have left a pop-up open) and the next one runs. It stops early
-// only when ctx ends or the page can't be recovered. It returns whether each
-// service that ran has failed, and every failure joined.
-func runServices(ctx context.Context, names []string, services map[string]service, recoverPage func(context.Context) error) (map[string]bool, error) {
+// only when ctx ends or the page can't be recovered. onFailure gets to see the
+// page as the failed service left it. It returns whether each service that ran
+// has failed, and every failure joined.
+func runServices(ctx context.Context, names []string, services map[string]service, onFailure func(name string, err error), recoverPage func(context.Context) error) (map[string]bool, error) {
 	var failures []error
 
 	failed := make(map[string]bool)
@@ -42,6 +43,7 @@ func runServices(ctx context.Context, names []string, services map[string]servic
 
 		slog.Error("service failed", "service", name, "error", err)
 		failures = append(failures, fmt.Errorf("%s: %w", name, err))
+		onFailure(name, err)
 
 		if ctx.Err() != nil {
 			slog.Error("run ended before all services were done", "last_service", name, "error", ctx.Err())

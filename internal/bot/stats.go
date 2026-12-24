@@ -157,6 +157,10 @@ func (b *Bot) allianceStatsByID(ctx context.Context, allianceID string) (map[str
 	alStatsCtx, cancel := chromedp.NewContext(ctx)
 	defer cancel()
 
+	// No failure here fails the service, and a member without a share price
+	// is an everyday one, so there is nothing to take a snapshot of.
+	alStatsCtx = utils.OnFailure(alStatsCtx, func(error) {})
+
 	slog.Debug("check alliance stats by id", "allianceID", allianceID)
 
 	pageURL := fmt.Sprintf("%salliance_detail.php?id=%s", b.Conf.Url, allianceID)

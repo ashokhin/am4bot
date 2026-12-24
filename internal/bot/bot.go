@@ -20,6 +20,9 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
+// browserCloseTimeout bounds asking Chrome to close at the end of a run.
+const browserCloseTimeout = 5 * time.Second
+
 // Bot represents the automation bot with its configuration and state.
 type Bot struct {
 	Conf              *config.Config
@@ -91,16 +94,34 @@ func (b *Bot) Run(ctx context.Context) error {
 
 	slog.Debug("create context with timeout", "timeout_seconds", b.Conf.TimeoutSeconds)
 
-	timeoutCtx, cancelTimeout := context.WithTimeout(ctx, time.Duration(b.Conf.TimeoutSeconds)*time.Second)
-	defer cancelTimeout()
+	timeout := time.Duration(b.Conf.TimeoutSeconds) * time.Second
 
-	taskCtx, cancelChrome, err := newChromeContext(timeoutCtx, b.Conf, b.chromeOpts)
+	// Chrome is killed when its own context ends. It outlives the run by a
+	// little, so that a run which timed out can still be looked at and Chrome
+	// closed in an orderly way.
+	browserCtx, cancelBrowser := context.WithTimeout(ctx, timeout+snapshotTimeout+browserCloseTimeout)
+	defer cancelBrowser()
+
+	browserCtx, cancelChrome, err := newChromeContext(browserCtx, b.Conf, b.chromeOpts)
 	if err != nil {
 		b.recordServices(map[string]bool{signInService: true})
 
 		return fmt.Errorf("starting chrome: %w", err)
 	}
 	defer cancelChrome()
+
+	// Start Chrome here: it lives as long as the context of the first action.
+	if err := chromedp.Do(browserCtx); err != nil {
+		b.recordServices(map[string]bool{signInService: true})
+
+		return fmt.Errorf("starting chrome: %w", err)
+	}
+
+	taskCtx, cancelTimeout := context.WithDeadline(browserCtx, timeStart.Add(timeout))
+	defer cancelTimeout()
+
+	snapshots := &failureSnapshots{dir: failureSnapshotsDir(), browserCtx: browserCtx}
+	taskCtx = utils.OnFailure(taskCtx, snapshots.stepFailed)
 
 	slog.Debug("run bot", "start_time", timeStart.UTC())
 	slog.Info("start session")
@@ -110,6 +131,8 @@ func (b *Bot) Run(ctx context.Context) error {
 	b.recordServices(map[string]bool{signInService: signInErr != nil})
 
 	if signInErr != nil {
+		snapshots.serviceFailed(signInService, signInErr)
+
 		return signInErr
 	}
 
@@ -126,9 +149,10 @@ func (b *Bot) Run(ctx context.Context) error {
 		"depart":         b.depart,
 	}
 
-	failed, servicesErr := runServices(taskCtx, b.Conf.Services, services, func(ctx context.Context) error {
-		return utils.Do(ctx, utils.RefreshPage())
-	})
+	failed, servicesErr := runServices(taskCtx, b.Conf.Services, services,
+		snapshots.serviceFailed,
+		func(ctx context.Context) error { return utils.Do(ctx, utils.RefreshPage()) },
+	)
 	b.recordServices(failed)
 
 	// Chrome's SQLite cookie store flushes via a background timer (~30s after startup).
@@ -147,7 +171,10 @@ func (b *Bot) Run(ctx context.Context) error {
 	// defer cancelAllocator() signals Chrome asynchronously and may not complete
 	// a graceful shutdown before the process is killed. Browser.close is best-effort:
 	// the connection drops immediately on receipt so an error is expected.
-	if _, err := chromedp.Call(taskCtx, browser.Close, cdp.Empty{}); err != nil {
+	closeCtx, cancelClose := context.WithTimeout(browserCtx, browserCloseTimeout)
+	defer cancelClose()
+
+	if _, err := chromedp.Call(closeCtx, browser.Close, cdp.Empty{}); err != nil {
 		slog.Debug("browser.Close", "error", err)
 	}
 

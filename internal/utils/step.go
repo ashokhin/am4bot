@@ -23,12 +23,39 @@ func Do(ctx context.Context, steps ...chromedp.Action[chromedp.Void]) error {
 		bounded[i] = within(stepTimeout, step)
 	}
 
-	return chromedp.Do(ctx, bounded...)
+	err := chromedp.Do(ctx, bounded...)
+	reportFailure(ctx, err)
+
+	return err
 }
 
 // Run runs one action like chromedp.Run, giving it at most stepTimeout.
 func Run[T any](ctx context.Context, action chromedp.Action[T]) (T, error) {
-	return chromedp.Run(ctx, within(stepTimeout, action))
+	result, err := chromedp.Run(ctx, within(stepTimeout, action))
+	reportFailure(ctx, err)
+
+	return result, err
+}
+
+// failureHookKey is the context key of the func set by OnFailure.
+type failureHookKey struct{}
+
+// OnFailure returns a context with which Do, Run and OpenView call hook with
+// the error they are about to return. At that moment the page still looks the
+// way it did when the step failed; the caller may close the pop-up next.
+func OnFailure(ctx context.Context, hook func(err error)) context.Context {
+	return context.WithValue(ctx, failureHookKey{}, hook)
+}
+
+// reportFailure passes err, if any, to the hook of the context.
+func reportFailure(ctx context.Context, err error) {
+	if err == nil {
+		return
+	}
+
+	if hook, ok := ctx.Value(failureHookKey{}).(func(error)); ok {
+		hook(err)
+	}
 }
 
 // within returns the action with a deadline of its own. The error says so
@@ -66,7 +93,10 @@ func OpenView(ctx context.Context, arrived chromedp.Action[chromedp.Void], click
 
 	steps = append(steps, within(openViewTimeout, arrived))
 
-	return retry(ctx, openViewAttempts, func() error { return chromedp.Do(ctx, steps...) })
+	err := retry(ctx, openViewAttempts, func() error { return chromedp.Do(ctx, steps...) })
+	reportFailure(ctx, err)
+
+	return err
 }
 
 // retry calls f up to attempts times until it succeeds or ctx ends, and
