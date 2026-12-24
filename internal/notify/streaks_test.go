@@ -12,7 +12,7 @@ import (
 
 // history turns one letter per run, oldest first, into runs of a node with
 // the services hubs and depart: "." all fine, "h" hubs failed, "s" signing in
-// failed, "t" depart failed and hubs wasn't reached.
+// failed, "t" depart failed and hubs wasn't reached, "-" skipped.
 func history(letters string) []store.NodeRun {
 	var runs []store.NodeRun
 
@@ -25,6 +25,8 @@ func history(letters string) []store.NodeRun {
 		case 's':
 			r.Failures = []runreport.Failure{{Service: signInService}}
 			r.NotRun = []string{"depart", "hubs"}
+		case '-':
+			r.Skipped = true
 		case 't':
 			r.Failures = []runreport.Failure{{Service: "depart"}}
 			r.NotRun = []string{"hubs"}
@@ -58,6 +60,8 @@ func TestChanges(t *testing.T) {
 			{service: "hubs", failures: 3, reason: "error 4"},
 		}},
 		{"another service's failure is not a recovery", "hhhtt", nil},
+		{"skipped runs don't interrupt a row", "h-h--h", []change{{service: "hubs", failures: 3, reason: "error 5"}}},
+		{"a skipped run is not a recovery", "hhh.-", []change{{service: "hubs", recovered: true, failures: 3}}},
 		{"sign-in works, the rest is unknown", "sst", []change{{service: signInService, recovered: true, failures: 2}}},
 	}
 

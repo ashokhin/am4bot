@@ -217,13 +217,13 @@ func main() {
 		next: func() time.Time { return nextScheduledRun(c, entryIDs) },
 	}
 
-	// startRun runs the bot - skipping (rather than blocking) if a previous
-	// run is still in progress.
-	startRun := func() {
+	// startRun runs the bot. It returns false, right away, if a previous run
+	// is still in progress.
+	startRun := func() bool {
 		if !runMu.TryLock() {
 			slog.Warn("previous run still in progress, skipping this trigger")
 
-			return
+			return false
 		}
 		defer runMu.Unlock()
 
@@ -255,6 +255,8 @@ func main() {
 
 			slog.Info("job has been done", "end_time", time.Now().UTC(), "next_run", nextRun)
 		}
+
+		return true
 	}
 
 	// runJob is shared by every schedule entry. It applies the configured
@@ -272,7 +274,11 @@ func main() {
 			}
 		}
 
-		startRun()
+		// A run asked for by hand isn't reported as skipped: the one in
+		// progress is as good.
+		if dueAt := time.Now().UTC(); !startRun() && bot.OnRunFinished != nil {
+			bot.OnRunFinished(ctx, runreport.Report{StartedAt: dueAt, Skipped: true})
+		}
 	}
 
 	// register the shared job against every configured schedule

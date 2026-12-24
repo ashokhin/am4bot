@@ -249,6 +249,8 @@
     "notRun": "Not reached: {{services}}",
     "ok": "OK",
     "partial": "Failed",
+    "skipped": "Skipped",
+    "skippedReason": "The previous run was still going on.",
     "minutes": "{{minutes}} min {{seconds}} s",
     "seconds": "{{seconds}} s",
     "table": {

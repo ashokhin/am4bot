@@ -127,6 +127,7 @@ func TestRunHistory(t *testing.T) {
 
 	for name, r := range map[string]runreport.Report{
 		"no start":        {DurationSeconds: 1},
+		"skipped, ran":    {StartedAt: start, DurationSeconds: 1, Skipped: true},
 		"endless run":     {StartedAt: start, DurationSeconds: 1e9},
 		"strange service": {StartedAt: start, Failures: []runreport.Failure{{Service: "<b>"}}},
 		"strange not run": {StartedAt: start, NotRun: []string{"A B"}},
@@ -175,6 +176,16 @@ func TestRunHistory(t *testing.T) {
 	_, page = users["owner1"].do(t, http.MethodGet, fmt.Sprintf("%s?limit=1&before=%d", path, next), nil)
 	if runs := page["runs"].([]any); len(runs) != 1 || runs[0].(map[string]any)["duration_seconds"] != 61.5 {
 		t.Errorf("second page = %v, want the older run", page)
+	}
+
+	due := start.Add(2 * time.Minute)
+	if status := postRun(t, srv.URL, id, "owner-node-token", runreport.Report{StartedAt: due, Skipped: true}); status != http.StatusNoContent {
+		t.Fatalf("reporting a skipped run = %d, want 204", status)
+	}
+
+	_, page = users["owner1"].do(t, http.MethodGet, path, nil)
+	if runs := page["runs"].([]any); len(runs) != 3 || runs[0].(map[string]any)["skipped"] != true || runs[1].(map[string]any)["skipped"] != nil {
+		t.Errorf("runs = %v, want only the newest one marked skipped", page)
 	}
 
 	if resp, _ := users["other1"].do(t, http.MethodGet, path, nil); resp.StatusCode != http.StatusNotFound {

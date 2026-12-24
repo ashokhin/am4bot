@@ -127,6 +127,8 @@ export interface NodeRun {
   failures: { service: string; error: string }[]
   // Configured services the run ended without reaching.
   not_run: string[]
+  // Due while the previous run was still going on, so it didn't take place.
+  skipped?: boolean
 }
 
 export interface RunsPage {

@@ -22,6 +22,7 @@ type nodeRunRow struct {
 	DurationSeconds float64         `db:"duration_seconds"`
 	Failures        json.RawMessage `db:"failures"`
 	NotRun          json.RawMessage `db:"not_run"`
+	Skipped         bool            `db:"skipped"`
 }
 
 // RecordNodeRun appends report to nodeID's history.
@@ -38,9 +39,9 @@ func (s *Store) RecordNodeRun(ctx context.Context, nodeID int64, report runrepor
 	}
 
 	if _, err := s.db.ExecContext(ctx, `
-		INSERT INTO node_runs (node_id, started_at, duration_seconds, failures, not_run)
-		VALUES ($1, $2, $3, $4, $5)
-	`, nodeID, report.StartedAt, report.DurationSeconds, json.RawMessage(failures), json.RawMessage(notRun)); err != nil {
+		INSERT INTO node_runs (node_id, started_at, duration_seconds, failures, not_run, skipped)
+		VALUES ($1, $2, $3, $4, $5, $6)
+	`, nodeID, report.StartedAt, report.DurationSeconds, json.RawMessage(failures), json.RawMessage(notRun), report.Skipped); err != nil {
 		return fmt.Errorf("recording run of node %d: %w", nodeID, err)
 	}
 
@@ -53,7 +54,7 @@ func (s *Store) ListNodeRuns(ctx context.Context, nodeID, beforeID int64, limit 
 	var rows []nodeRunRow
 
 	if err := s.db.SelectContext(ctx, &rows, `
-		SELECT id, started_at, duration_seconds, failures, not_run
+		SELECT id, started_at, duration_seconds, failures, not_run, skipped
 		FROM node_runs
 		WHERE node_id = $1 AND ($2 = 0 OR id < $2)
 		ORDER BY id DESC
@@ -65,7 +66,9 @@ func (s *Store) ListNodeRuns(ctx context.Context, nodeID, beforeID int64, limit 
 	runs := make([]NodeRun, len(rows))
 
 	for i, row := range rows {
-		runs[i] = NodeRun{ID: row.ID, Report: runreport.Report{StartedAt: row.StartedAt, DurationSeconds: row.DurationSeconds}}
+		runs[i] = NodeRun{ID: row.ID, Report: runreport.Report{
+			StartedAt: row.StartedAt, DurationSeconds: row.DurationSeconds, Skipped: row.Skipped,
+		}}
 
 		if err := json.Unmarshal(row.Failures, &runs[i].Failures); err != nil {
 			return nil, fmt.Errorf("decoding failures of run %d: %w", row.ID, err)

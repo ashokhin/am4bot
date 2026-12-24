@@ -55,7 +55,8 @@ func (s *Server) handleInternalReportRun(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if s.opts.Notifier != nil {
+	// a skipped run says nothing about the services
+	if s.opts.Notifier != nil && !report.Skipped {
 		if err := s.opts.Notifier.RunReported(r.Context(), n); err != nil {
 			slog.Error("notifying about a run", "node_id", n.ID, "error", err)
 		}
@@ -73,6 +74,10 @@ func normalizeRunReport(report *runreport.Report) error {
 
 	if report.DurationSeconds < 0 || report.DurationSeconds > maxRunDurationSeconds {
 		return errors.New("duration_seconds is out of range")
+	}
+
+	if report.Skipped && (report.DurationSeconds != 0 || len(report.Failures) > 0 || len(report.NotRun) > 0) {
+		return errors.New("a skipped run has no result")
 	}
 
 	if len(report.Failures) > maxReportedServices || len(report.NotRun) > maxReportedServices {

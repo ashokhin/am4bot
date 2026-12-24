@@ -361,6 +361,9 @@ signing in). The owner sees the list at the bottom of the node's page, an admin
 on the read-only node page. A report that can't be delivered is only logged; it
 never affects the run. Standalone installs report nothing.
 
+A run that was due while the previous one was still going on doesn't take place.
+It is listed too, as skipped, and doesn't count for the notifications below.
+
 Runs are kept for `--retention.runs-days`.
 
 "Run now" above the list starts a run of an enabled node outside its schedule:

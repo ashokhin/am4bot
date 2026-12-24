@@ -40,6 +40,10 @@ type Report struct {
 	Failures []Failure `json:"failures"`
 	// NotRun lists configured services the run ended without reaching.
 	NotRun []string `json:"not_run"`
+	// Skipped marks a scheduled run that didn't take place, because the
+	// previous one was still going on. StartedAt is when it was due, and
+	// nothing else is set.
+	Skipped bool `json:"skipped,omitempty"`
 }
 
 // Fail records that service failed with err. A service listed twice in the

@@ -249,6 +249,8 @@
     "notRun": "Не дошла очередь: {{services}}",
     "ok": "Успешно",
     "partial": "Сбой",
+    "skipped": "Пропущен",
+    "skippedReason": "Предыдущий прогон ещё не закончился.",
     "minutes": "{{minutes}} мин {{seconds}} с",
     "seconds": "{{seconds}} с",
     "table": {

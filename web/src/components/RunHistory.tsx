@@ -61,7 +61,7 @@ export function RunHistory({ nodeId, loadPage, runNow }: RunHistoryProps) {
       loadPage(nodeId, 0)
         .then((page) => {
           // ended after the request: the requested run, or the one it joined
-          const newest = page.runs[0]
+          const newest = page.runs.find((run) => !run.skipped)
           if (newest && Date.parse(newest.started_at) + newest.duration_seconds * 1000 > requestedAt) {
             setRuns(page.runs)
             setNextBefore(page.next_before)
@@ -103,6 +103,10 @@ export function RunHistory({ nodeId, loadPage, runNow }: RunHistoryProps) {
     return minutes > 0 ? t('runs.minutes', { minutes, seconds }) : t('runs.seconds', { seconds })
   }
 
+  // They come in the order they were reported in: a run after those that were
+  // skipped because of it.
+  const newestFirst = [...runs].sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at))
+
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between">
@@ -142,18 +146,23 @@ export function RunHistory({ nodeId, loadPage, runNow }: RunHistoryProps) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {runs.map((run) => {
+              {newestFirst.map((run) => {
                 const ok = run.failures.length === 0 && run.not_run.length === 0
                 return (
                   <TableRow key={run.id}>
                     <TableCell className="whitespace-normal align-top text-muted-foreground sm:whitespace-nowrap">
                       {new Date(run.started_at).toLocaleString()}
                     </TableCell>
-                    <TableCell className="hidden whitespace-nowrap align-top sm:table-cell">{duration(run.duration_seconds)}</TableCell>
+                    <TableCell className="hidden whitespace-nowrap align-top sm:table-cell">{run.skipped ? '—' : duration(run.duration_seconds)}</TableCell>
                     <TableCell className="align-top">
-                      <Badge variant={ok ? 'success' : 'destructive'}>{ok ? t('runs.ok') : t('runs.partial')}</Badge>
+                      {run.skipped ? (
+                        <Badge variant="secondary">{t('runs.skipped')}</Badge>
+                      ) : (
+                        <Badge variant={ok ? 'success' : 'destructive'}>{ok ? t('runs.ok') : t('runs.partial')}</Badge>
+                      )}
                     </TableCell>
                     <TableCell className="min-w-32 whitespace-normal align-top text-sm [overflow-wrap:anywhere]">
+                      {run.skipped && <p className="text-muted-foreground">{t('runs.skippedReason')}</p>}
                       {run.failures.map((f) => (
                         <p key={f.service}>
                           <span className="font-medium">{f.service === 'sign_in' ? t('runs.signIn') : f.service}</span>

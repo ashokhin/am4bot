@@ -67,8 +67,10 @@ func failuresInARow(runs []store.NodeRun, service string) (count int, reason str
 
 // changes compares the newest run with the ones before it. runs is newest
 // first; configured are the services the node runs now, so that one removed
-// from the node doesn't look recovered.
+// from the node doesn't look recovered. Skipped runs count for nothing.
 func changes(runs []store.NodeRun, configured []string) []change {
+	runs = slices.DeleteFunc(slices.Clone(runs), func(r store.NodeRun) bool { return r.Skipped })
+
 	if len(runs) == 0 {
 		return nil
 	}
