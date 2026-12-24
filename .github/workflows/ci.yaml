@@ -155,6 +155,37 @@ jobs:
         if: failure()
         run: cat apiserver.log
 
+  # The parts the other jobs leave out: orchestrator starts a real node
+  # container, the bot in it plays a stand-in for the game and reports its runs.
+  chain:
+    name: Whole chain
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/test?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Build the image and take a node through its life
+        run: make test-chain
+
   vulncheck:
     name: govulncheck
     runs-on: ubuntu-latest

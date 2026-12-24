@@ -30,7 +30,7 @@ else
 $(error OS is unsupported)
 endif
 
-.PHONY: all clean format vet lint test test-integration build release
+.PHONY: all clean format vet lint test test-integration test-chain build release
 all: clean format vet lint test build
 
 clean:
@@ -70,6 +70,17 @@ test-integration:
 		exit 1; \
 	fi
 	go test -tags integration -race -p 1 $(INTEGRATION_PKGS) -count=1
+
+# One node from its creation to its deletion, in real containers on this
+# machine's Docker, with a stand-in for the game. Needs TEST_DATABASE_URL too.
+test-chain:
+	@echo ">> running the whole-chain test"
+	@if [ -z "$${TEST_DATABASE_URL}" ]; then \
+		echo "TEST_DATABASE_URL is not set; see the README's Development section"; \
+		exit 1; \
+	fi
+	docker build -t am4bot-chain-test:built .
+	AM4BOT_TEST_IMAGE=am4bot-chain-test:built go test -tags chain ./cmd/orchestrator -run TestChain -count=1 -v -timeout 10m
 
 build:
 	@echo ">> building binaries"
