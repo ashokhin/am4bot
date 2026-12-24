@@ -46,3 +46,41 @@ func TestWithinPassesResultsThrough(t *testing.T) {
 		t.Errorf("got %v, %v; want 42, nil", got, err)
 	}
 }
+
+func TestRetry(t *testing.T) {
+	errLost := errors.New("click lost")
+
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	tests := []struct {
+		name      string
+		ctx       context.Context
+		failures  int
+		wantCalls int
+		wantErr   error
+	}{
+		{name: "first attempt", ctx: t.Context(), failures: 0, wantCalls: 1},
+		{name: "second attempt", ctx: t.Context(), failures: 1, wantCalls: 2},
+		{name: "never", ctx: t.Context(), failures: 9, wantCalls: 3, wantErr: errLost},
+		{name: "the run ended", ctx: ended, failures: 9, wantCalls: 1, wantErr: errLost},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			calls := 0
+			err := retry(tt.ctx, 3, func() error {
+				calls++
+				if calls <= tt.failures {
+					return errLost
+				}
+
+				return nil
+			})
+
+			if calls != tt.wantCalls || !errors.Is(err, tt.wantErr) {
+				t.Errorf("calls = %d, error = %v; want %d, %v", calls, err, tt.wantCalls, tt.wantErr)
+			}
+		})
+	}
+}

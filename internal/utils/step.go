@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/chromedp/chromedp"
@@ -44,4 +45,42 @@ func within[T any](timeout time.Duration, action chromedp.Action[T]) chromedp.Ac
 
 		return result, err
 	}
+}
+
+const (
+	// openViewAttempts is how many times OpenView goes through its clicks.
+	openViewAttempts = 3
+	// openViewTimeout bounds each click, and the wait for the view itself.
+	openViewTimeout = 10 * time.Second
+)
+
+// OpenView clicks the elements in order and waits for the view they lead to.
+// The game loads its pop-ups piece by piece and re-renders what is already
+// there, so a click can be lost; the whole sequence is then repeated. Use it
+// only for navigation: a click that buys something must not be repeated.
+func OpenView(ctx context.Context, arrived chromedp.Action[chromedp.Void], clicks ...string) error {
+	steps := make([]chromedp.Action[chromedp.Void], 0, len(clicks)+1)
+	for _, sel := range clicks {
+		steps = append(steps, within(openViewTimeout, ClickElement(sel)))
+	}
+
+	steps = append(steps, within(openViewTimeout, arrived))
+
+	return retry(ctx, openViewAttempts, func() error { return chromedp.Do(ctx, steps...) })
+}
+
+// retry calls f up to attempts times until it succeeds or ctx ends, and
+// returns the last error.
+func retry(ctx context.Context, attempts int, f func() error) error {
+	var err error
+
+	for attempt := 1; attempt <= attempts; attempt++ {
+		if err = f(); err == nil || ctx.Err() != nil {
+			return err
+		}
+
+		slog.Warn("view didn't open", "attempt", attempt, "max_attempts", attempts, "error", err)
+	}
+
+	return err
 }

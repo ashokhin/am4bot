@@ -49,11 +49,9 @@ func (b *Bot) aCheckAllAircraft(ctx context.Context) error {
 	slog.Info("search aircraft which need A-Check")
 	slog.Debug("get list of aircraftElements")
 
-	if err := utils.Do(ctx,
-		// open "Plan +" tab
-		utils.ClickElement(model.BUTTON_COMMON_TAB2),
-		// click on "Bulk A-Check" button
-		utils.ClickElement(model.BUTTON_MAINTENANCE_BULK_ACHECK),
+	// open "Plan +" tab, then click on "Bulk A-Check" button
+	if err := utils.OpenView(ctx, chromedp.WaitVisible(chromedp.CSS(model.LIST_MAINTENANCE_BULK_ACHECK_AC_LIST)),
+		model.BUTTON_COMMON_TAB2, model.BUTTON_MAINTENANCE_BULK_ACHECK,
 	); err != nil {
 		return fmt.Errorf("aCheckAllAircraft: open bulk a-check: %w", err)
 	}
@@ -139,11 +137,14 @@ func (b *Bot) repairAllAircraft(ctx context.Context) error {
 	slog.Info("search aircraft which need repair")
 	slog.Debug("get list of aircraftElements")
 
+	// open "Plan +" tab, then "Bulk Repair" menu
+	if err := utils.OpenView(ctx, chromedp.WaitReady(chromedp.CSS(model.SELECT_MAINTENANCE_BULK_REPAIR_PERCENT)),
+		model.BUTTON_COMMON_TAB2, model.BUTTON_MAINTENANCE_BULK_REPAIR,
+	); err != nil {
+		return fmt.Errorf("repairAllAircraft: open bulk repair: %w", err)
+	}
+
 	if err := utils.Do(ctx,
-		// open "Plan +" tab
-		utils.ClickElement(model.BUTTON_COMMON_TAB2),
-		// open "Bulk Repair" menu
-		utils.ClickElement(model.BUTTON_MAINTENANCE_BULK_REPAIR),
 		// set "Repair %" filter
 		chromedp.SetValue(chromedp.CSS(model.SELECT_MAINTENANCE_BULK_REPAIR_PERCENT), b.Conf.AircraftWearPercent),
 	); err != nil {
@@ -197,17 +198,15 @@ func (b *Bot) modifyAllAircraft(ctx context.Context) error {
 	slog.Info("search aircraft which need modify")
 	slog.Debug("get list of aircraftElements")
 
-	if err := utils.Do(ctx,
-		// open "Plan +" tab
-		utils.ClickElement(model.BUTTON_COMMON_TAB2),
-		// click on "Base only" button
-		utils.ClickElement(model.BUTTON_MAINTENANCE_BASE_ONLY),
+	// open "Plan +" tab, then click on "Base only" button
+	if err := utils.OpenView(ctx, chromedp.WaitReady(chromedp.CSS(model.VIEW_MAINTENANCE_AC_LIST)),
+		model.BUTTON_COMMON_TAB2, model.BUTTON_MAINTENANCE_BASE_ONLY,
 	); err != nil {
 		return fmt.Errorf("modifyAllAircraft: open base-only view: %w", err)
 	}
 
-	// search all "aircraft" rows
-	aircraftElemList, err := utils.Run(ctx, chromedp.Nodes(chromedp.CSSAll(model.LIST_MAINTENANCE_AC_LIST)))
+	// search all "aircraft" rows; none at all means that every aircraft is in flight
+	aircraftElemList, err := utils.Run(ctx, chromedp.Nodes(chromedp.CSSAll(model.LIST_MAINTENANCE_AC_LIST), chromedp.AtLeast(0)))
 	if err != nil {
 		return fmt.Errorf("modifyAllAircraft: get aircraft list: %w", err)
 	}
@@ -265,44 +264,26 @@ func (b *Bot) modifyAllAircraft(ctx context.Context) error {
 // modifyAc performs a specific maintenance operation (A-Check, Repair, Modify) on a given aircraft.
 func (b *Bot) modifyAc(ctx context.Context, ac model.Aircraft) (bool, error) {
 	var mntOperationCost float64
-	var acWebElemNode *chromedp.Node
 
 	slog.Debug("modify aircraft", "reg.number", strings.ToUpper(ac.RegNumber))
-	slog.Debug("get aircraft rows")
-
-	if err := utils.Do(ctx, utils.ClickElement(model.BUTTON_COMMON_TAB2)); err != nil {
-		return false, fmt.Errorf("modifyAc: open base-only view: %w", err)
-	}
-
-	aircraftElemList, err := utils.Run(ctx, chromedp.Nodes(chromedp.CSSAll(model.LIST_MAINTENANCE_AC_LIST)))
-	if err != nil {
-		return false, fmt.Errorf("modifyAc: get aircraft list: %w", err)
-	}
-
-	slog.Debug("search aircraft row")
-
-	for _, acElem := range aircraftElemList {
-		if ac.RegNumber == acElem.AttributeValue(model.TEXT_MAINTENANCE_AC_REG_NUMBER) {
-			slog.Debug("row found")
-
-			acWebElemNode = acElem
-
-			break
-		}
-	}
-
-	if acWebElemNode == nil {
-		slog.Warn("aircraft row not found", "reg.number", strings.ToUpper(ac.RegNumber))
-
-		return false, nil
-	}
-
 	slog.Debug("get cost for aircraft modification", "reg.number", strings.ToUpper(ac.RegNumber))
 
+	// The row is addressed by its registration number, not by a node found
+	// earlier: the game re-renders the list after the tab opens, and a click
+	// on a replaced node never lands.
+	acRow := fmt.Sprintf("%s[%s=%q]", model.LIST_MAINTENANCE_AC_LIST, model.TEXT_MAINTENANCE_AC_REG_NUMBER, ac.RegNumber)
+
 	// open modification window
-	if err := utils.Do(ctx,
-		chromedp.Click(chromedp.CSS(model.BUTTON_MAINTENANCE_MODIFY), chromedp.FromNode(acWebElemNode)),
+	if err := utils.OpenView(ctx, chromedp.WaitVisible(chromedp.CSS(model.CHECKBOX_MAINTENANCE_MODIFY_MOD1)),
+		model.BUTTON_COMMON_TAB2, acRow+" "+model.BUTTON_MAINTENANCE_MODIFY,
 	); err != nil {
+		rows, rowsErr := utils.Run(ctx, chromedp.Nodes(chromedp.CSSAll(acRow), chromedp.AtLeast(0)))
+		if rowsErr == nil && len(rows) == 0 {
+			slog.Warn("aircraft row not found", "reg.number", strings.ToUpper(ac.RegNumber))
+
+			return false, nil
+		}
+
 		return false, fmt.Errorf("modifyAc: open modification window: %w", err)
 	}
 

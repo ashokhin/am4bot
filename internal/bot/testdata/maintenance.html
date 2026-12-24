@@ -1,0 +1,63 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>maintenance fixture</title></head>
+<body>
+<!--
+  A stand-in for the game's "Maintenance" pop-up, built from the selectors in
+  internal/model/css.go. It misbehaves the way a slow connection makes the
+  game do: the first bulk A-Check click and the first modify click do nothing,
+  and opening the tab replaces the aircraft rows once more after 2.5 seconds.
+  Everything it is asked to pay for is recorded in window.orders.
+-->
+<div id="smallMainMenu">
+  <div id="mapMaint" data-original-title="Maintenance" onclick="document.getElementById('popup').style.display='block'">Maintenance</div>
+</div>
+<div id="popup" style="display:none">
+  <span onclick="closePop();document.getElementById('rewardPopup').style.display='none';">close</span>
+  <button id="popBtn2" onclick="openPlan()">Plan +</button>
+  <div id="maintAction"></div>
+</div>
+<div id="rewardPopup"></div>
+<script>
+  window.orders = [];
+  const lost = { acheck: 1, modify: 1 };
+  const atBase = new URLSearchParams(location.search).get('base') !== '0';
+  const fleet = atBase ? ['AB-1', 'AB-2', 'AB-3'] : [];
+  const action = document.getElementById('maintAction');
+
+  function closePop() { document.getElementById('popup').style.display = 'none'; window.popupClosed = true; }
+  function rows() {
+    const list = document.getElementById('acListView');
+    if (!list) return;
+    list.innerHTML = fleet.map((reg) => `<div class="at-base" data-reg="${reg}" data-type="a320">${reg}
+      <div role="group"><button>A</button><button>B</button><button onclick="modify('${reg}')">Modify</button></div></div>`).join('');
+  }
+  function openPlan() {
+    action.innerHTML = `<div id="maintView"><button class="mt-1" onclick="bulkRepair()">Bulk repair</button>
+      <button class="mt-1" onclick="bulkCheck()">Bulk A-Check</button></div>
+      <button id="baseOnly">Base only</button><div id="acListView"></div><div id="maintPlanAction"></div><div id="typeModify"></div>`;
+    rows();
+    setTimeout(rows, 2500);
+  }
+  function bulkCheck() {
+    if (lost.acheck-- > 0) return;
+    const row = (hours) => `<div class="opa-check">${'<b>x</b>'.repeat(7)}<b onclick="pick()">${hours}</b></div>`;
+    document.getElementById('maintPlanAction').innerHTML = `<div class="row">${row(10)}${row(500)}</div>
+      <span id="dataCost">$0</span><button id="bulk-check-btn" onclick="orders.push('a-check ' + document.getElementById('dataCost').textContent)">Plan</button>`;
+  }
+  function pick() { document.getElementById('dataCost').textContent = '$1,000'; }
+  function bulkRepair() {
+    document.getElementById('maintPlanAction').innerHTML = `<select id="repairPct"><option>10</option><option>20</option></select>
+      <div id="repairRes"><table><tr><td class="text-danger font-weight-bold">$2,000</td></tr></table>
+      <div><button>Back</button><button onclick="orders.push('repair ' + document.getElementById('repairPct').value)">Plan</button></div></div>`;
+  }
+  function modify(reg) {
+    if (lost.modify-- > 0) return;
+    const box = () => '<tr><td><label><input type="checkbox"><span>mod</span></label></td></tr>';
+    document.getElementById('typeModify').innerHTML = `<button class="btn-danger" onclick="orders.push('modify ${reg} ' + document.querySelectorAll('#typeModify input:checked').length)">Plan</button>
+      <table class="table table-sm exo"><tbody>${box()}${box()}${box()}</tbody></table>
+      <div class="row"><div class="col-6 text-center"><span class="text-danger font-weight-bold">$3,000</span></div></div>`;
+  }
+</script>
+</body>
+</html>

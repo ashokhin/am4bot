@@ -160,6 +160,7 @@ const (
 	BUTTON_MAINTENANCE_BULK_REPAIR     string = "div#maintAction > div#maintView button.mt-1:nth-child(1)"                                                                                  // "Bulk repair" button
 	BUTTON_MAINTENANCE_BULK_ACHECK     string = `div#maintAction > div#maintView button.mt-1:nth-child(2)`                                                                                  // "Bulk A-Check" button
 	BUTTON_MAINTENANCE_BASE_ONLY       string = "div#maintAction button#baseOnly"                                                                                                           // "Base only" maintenance filter button
+	VIEW_MAINTENANCE_AC_LIST           string = "div#maintAction div#acListView"                                                                                                            // Container of the aircraft list, there even when the list is empty
 	LIST_MAINTENANCE_AC_LIST           string = "div#maintAction div#acListView > div.at-base"                                                                                              // List of aircraft web elements
 	TEXT_MAINTENANCE_AC_REG_NUMBER     string = "data-reg"                                                                                                                                  // aircraft registration number text
 	TEXT_MAINTENANCE_AC_TYPE           string = "data-type"                                                                                                                                 // aircraft type text
