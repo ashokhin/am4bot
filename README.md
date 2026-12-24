@@ -251,6 +251,9 @@ password: "your_password_here"
 > If one fails (for example, an element didn't appear within 30 seconds), the page is
 > refreshed and the remaining services still run. The run as a whole counts as failed
 > (`up` is `0`), and `am4_service_consecutive_failures` shows which service it was.
+>
+> The first run begins as soon as the bot starts. The metrics endpoint already answers
+> during it, but the bot's own metrics (`up` and `am4_*`) appear when that run ends.
 
 ### Configuration hot-reload
 

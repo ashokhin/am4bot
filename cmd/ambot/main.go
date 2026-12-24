@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -21,7 +22,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	versionCollector "github.com/prometheus/client_golang/prometheus/collectors/version"
-	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/prometheus/common/promslog"
 	"github.com/prometheus/common/promslog/flag"
 	"github.com/prometheus/common/version"
@@ -132,17 +132,45 @@ func main() {
 		}
 	}
 
-	// create Prometheus registry
-	prometheusRegistry := prometheus.NewRegistry()
-	prometheusRegistry.MustRegister(versionCollector.NewCollector(APP_NAME))
-	prometheusRegistry.MustRegister(collectors.NewGoCollector())
+	// metrics of the process itself, published from the start
+	processRegistry := prometheus.NewRegistry()
+	processRegistry.MustRegister(versionCollector.NewCollector(APP_NAME))
+	processRegistry.MustRegister(collectors.NewGoCollector())
 
 	// create Bot object with loaded configuration
-	bot := bot.New(conf, prometheusRegistry)
+	botRegistry := prometheus.NewRegistry()
+	bot := bot.New(conf, botRegistry)
+	botMetrics := &heldGatherer{gatherer: botRegistry}
 
 	// cancel the context on SIGINT/SIGTERM for graceful shutdown
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// Listen before the first run, which can take minutes: until then the
+	// container health check fails and Prometheus sees the node as down.
+	listener, err := net.Listen("tcp", *webAddr)
+	if err != nil {
+		slog.Error("error in http server", "error", err)
+
+		os.Exit(1)
+	}
+
+	slog.Info(fmt.Sprintf("starting Prometheus exporter %s", EXPORTER_NAME), "address", *webAddr, "location", *webTelemetry)
+
+	// configure HTTP server with sane timeouts for Prometheus scraping
+	srv := &http.Server{
+		Handler:           newExporterHandler(prometheus.Gatherers{processRegistry, botMetrics}, *webTelemetry),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	// serve in a goroutine so we can run the bot and wait for shutdown signals
+	go func() {
+		if err := srv.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			slog.Error("error in http server", "error", err)
+
+			os.Exit(1)
+		}
+	}()
 
 	// start it once in the blocking mode (not inside a goroutine)
 	// for collecting initial Prometheus metrics
@@ -241,49 +269,11 @@ func main() {
 	initialNextRun := nextScheduledRun(c, entryIDs)
 	bot.PrometheusMetrics.NextScheduledRunTimestampSeconds.Set(float64(initialNextRun.Unix()))
 
+	// The first run is over and the schedule is known.
+	botMetrics.release()
+
 	slog.Info("job scheduled", "schedules", bot.Conf.CronSchedules, "jitter_seconds", bot.Conf.CronJitterSeconds,
 		"next_run", initialNextRun)
-
-	// create and register handler for the webTelemetry page
-	handler := promhttp.HandlerFor(
-		prometheusRegistry,
-		promhttp.HandlerOpts{
-			Registry: prometheusRegistry,
-		})
-
-	http.Handle(*webTelemetry, handler)
-
-	// create and register handler for the root page
-	// for displaying version and redirecting to the webTelemetry page
-	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`<html>
-			<head><title>AM4Bot Exporter</title></head>
-			<body>
-			<h1>AM4Bot Exporter</h1>
-			<p>` + version.Info() + `</p>
-			<p>` + version.BuildContext() + `</p>
-			<p>For Prometheus scraping use the metrics endpoint:</p>
-			<p><a href="` + *webTelemetry + `">` + *webTelemetry + `</a></p>
-			</body>
-			</html>`))
-	})
-
-	slog.Info(fmt.Sprintf("starting Prometheus exporter %s", EXPORTER_NAME), "address", *webAddr, "location", *webTelemetry)
-
-	// configure HTTP server with sane timeouts for Prometheus scraping
-	srv := &http.Server{
-		Addr:              *webAddr,
-		ReadHeaderTimeout: 10 * time.Second,
-	}
-
-	// start HTTP server in a goroutine so we can wait for shutdown signals
-	go func() {
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			slog.Error("error in http server", "error", err)
-
-			os.Exit(1)
-		}
-	}()
 
 	// block until a shutdown signal cancels the context
 	<-ctx.Done()
