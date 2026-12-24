@@ -363,6 +363,9 @@ queues one reconcile per **enabled** node; `orchestrator` then runs
 container only if the image actually changed, so pressing it when nothing
 is new leaves the nodes running untouched. Notes:
 
+- The Chrome profile, and with it the game session, lives in the node's own
+  `chrome-profile` volume, so a recreated container doesn't sign in again.
+  Deleting the node deletes the volume.
 - A node that is mid-run when its container is recreated has that run
   interrupted; it starts again at its next scheduled trigger.
 - Disabled nodes are skipped (their containers are stopped). They pick up

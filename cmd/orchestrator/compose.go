@@ -17,6 +17,7 @@ import (
 // always correctly YAML-escaped, whatever characters they contain.
 type composeFile struct {
 	Services map[string]composeService `yaml:"services"`
+	Volumes  map[string]struct{}       `yaml:"volumes,omitempty"`
 }
 
 type composeService struct {
@@ -39,6 +40,11 @@ type composeService struct {
 // keys, so the container name yields "depends on undefined service".
 const vpnServiceName = "vpn"
 
+// profileVolumeName is the compose volume holding a node's Chrome profile
+// (its game session). Compose prefixes it with the project name, so every
+// node has its own, and "down --volumes" removes it with the node.
+const profileVolumeName = "chrome-profile"
+
 // ovpnFileName is the filename the vpn service's OpenVPN config is
 // written under, inside the node's own directory.
 const ovpnFileName = "expressvpn.ovpn"
@@ -58,7 +64,10 @@ const ovpnFileName = "expressvpn.ovpn"
 // exists, since docker compose needs it on every up/stop/restart, not
 // just once at creation.
 func (r *reconciler) writeComposeFiles(dir string, bundle *api.ProvisionResponse) error {
-	compose := composeFile{Services: map[string]composeService{}}
+	compose := composeFile{
+		Services: map[string]composeService{},
+		Volumes:  map[string]struct{}{profileVolumeName: {}},
+	}
 
 	ambotSvc := composeService{
 		Image:         r.ambotImage,
@@ -81,6 +90,7 @@ func (r *reconciler) writeComposeFiles(dir string, bundle *api.ProvisionResponse
 		// managed deployment, not itself in a compose project on a shared
 		// network) - harmless if ambotConfigAPIURL points somewhere else.
 		ExtraHosts: []string{"host.docker.internal:host-gateway"},
+		Volumes:    []string{profileVolumeName + ":/home/ambot/.cache"},
 	}
 
 	if bundle.VPN != nil {

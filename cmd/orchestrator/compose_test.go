@@ -91,3 +91,17 @@ func TestComposeNoVPNNode(t *testing.T) {
 		t.Fatalf("unexpected ambot service without VPN: %+v", ambot)
 	}
 }
+
+// The profile must be in a named volume: it has to survive a re-created
+// container, and start out owned by the image's user.
+func TestComposeKeepsTheChromeProfileInANamedVolume(t *testing.T) {
+	c := renderCompose(t, &api.ProvisionResponse{NodeID: 2, ContainerName: "ambot-node-2", PrometheusPort: 9200, Timezone: "UTC"})
+
+	if got, want := c.Services["ambot"].Volumes, "chrome-profile:/home/ambot/.cache"; len(got) != 1 || got[0] != want {
+		t.Errorf("ambot volumes = %v, want [%s]", got, want)
+	}
+
+	if _, ok := c.Volumes["chrome-profile"]; !ok {
+		t.Errorf("top-level volumes = %v, want chrome-profile declared", c.Volumes)
+	}
+}

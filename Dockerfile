@@ -41,10 +41,14 @@ FROM alpine:3.25.1
 # patch tag above (not the floating "3.24") is just so a vulnerability
 # scan of this FROM line reflects a real, current build rather than
 # whatever "3.24" happened to resolve to when it was last pushed.
+#
+# The uid/gid are fixed because the profile volume below outlives the image:
+# left to adduser, they are the first free system ids, which change whenever
+# Alpine adds a system user, and the bot then can't open its own profile.
 RUN apk upgrade --no-cache \
     && apk add --no-cache tini chromium xvfb xauth ca-certificates tzdata \
-    && addgroup -S ambot \
-    && adduser -S -G ambot -h /home/ambot ambot \
+    && addgroup -S -g 10001 ambot \
+    && adduser -S -u 10001 -G ambot -h /home/ambot ambot \
     && mkdir -p /home/ambot/.cache \
     && chown -R ambot:ambot /home/ambot
 

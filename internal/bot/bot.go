@@ -186,22 +186,52 @@ func cdpLoggerOption(debug bool) chromedp.ContextOption {
 	return chromedp.WithLogf(log.Printf)
 }
 
+// getChromedpUserDataDir returns a writable directory for Chrome's profile:
+// under the user's cache directory, which a mounted volume can persist, or
+// failing that under the temporary one, where the game session is lost with
+// the container.
 func getChromedpUserDataDir(appName string) string {
 	cacheDir, err := os.UserCacheDir()
 	if err != nil {
-		// fallback: next to binary or in temp dir if current directory is not writable
 		cacheDir = os.TempDir()
 	}
 
-	dir := filepath.Join(cacheDir, appName, "chromedp-user-data")
+	dir, err := prepareUserDataDir(cacheDir, appName)
+	if err != nil {
+		slog.Error("Chrome profile directory is not usable, so the game session won't survive a container "+
+			"re-creation; check the owner of the mounted volume", "error", err, "uid", os.Getuid())
 
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		slog.Warn("failed to create user data dir", "error", err)
-		return ""
+		dir, err = prepareUserDataDir(os.TempDir(), appName)
+		if err != nil {
+			slog.Error("no writable directory for the Chrome profile", "error", err)
+
+			return ""
+		}
 	}
 
-	// Remove stale Chrome singleton lock files left behind after a crash or hard kill.
-	// If these files exist on startup, Chrome refuses to start with "File exists" error.
+	slog.Info("chrome user data dir", "dir", dir)
+
+	return dir
+}
+
+// prepareUserDataDir creates the profile directory under base, checks that
+// it can be written to, and removes the singleton lock files a crash or hard
+// kill leaves behind: Chrome refuses to start while they exist.
+func prepareUserDataDir(base, appName string) (string, error) {
+	dir := filepath.Join(base, appName, "chromedp-user-data")
+
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return "", err
+	}
+
+	probe, err := os.CreateTemp(dir, ".write-test-*")
+	if err != nil {
+		return "", err
+	}
+
+	probe.Close()
+	os.Remove(probe.Name())
+
 	for _, lockFile := range []string{"SingletonLock", "SingletonCookie", "SingletonSocket"} {
 		path := filepath.Join(dir, lockFile)
 		if err := os.Remove(path); err == nil {
@@ -209,9 +239,7 @@ func getChromedpUserDataDir(appName string) string {
 		}
 	}
 
-	slog.Info("chrome user data dir", "dir", dir)
-
-	return dir
+	return dir, nil
 }
 
 // setupChromeOptions configures Chrome options based on the provided configuration.
