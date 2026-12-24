@@ -12,22 +12,22 @@ const (
 type Metrics struct {
 	Up                               prometheus.Gauge
 	StartTimeSeconds                 prometheus.Gauge
-	DurationSeconds                  prometheus.Gauge
-	LastRunTimestampSeconds          prometheus.Gauge
+	DurationSeconds                  *ReadGauge
+	LastRunTimestampSeconds          *ReadGauge
 	NextScheduledRunTimestampSeconds prometheus.Gauge
-	CompanyRank                      prometheus.Gauge
-	CompanyTrainingPoints            prometheus.Gauge
-	CompanyFleetSize                 prometheus.Gauge
-	AircraftRoutesNumber             prometheus.Gauge
-	HubsNumber                       prometheus.Gauge
-	HangarCapacity                   prometheus.Gauge
-	SharePrice                       prometheus.Gauge
-	FlightsOperatedTotal             prometheus.Gauge
+	CompanyRank                      *ReadGauge
+	CompanyTrainingPoints            *ReadGauge
+	CompanyFleetSize                 *ReadGauge
+	AircraftRoutesNumber             *ReadGauge
+	HubsNumber                       *ReadGauge
+	HangarCapacity                   *ReadGauge
+	SharePrice                       *ReadGauge
+	FlightsOperatedTotal             *ReadGauge
 	FlightsDepartedTotal             prometheus.Counter
-	AllianceContributedTotal         prometheus.Gauge
-	AllianceContributedPerDay        prometheus.Gauge
-	AllianceFlightsTotal             prometheus.Gauge
-	AllianceSeasonMoney              prometheus.Gauge
+	AllianceContributedTotal         *ReadGauge
+	AllianceContributedPerDay        *ReadGauge
+	AllianceFlightsTotal             *ReadGauge
+	AllianceSeasonMoney              *ReadGauge
 	PassengersTransportedTotal       *prometheus.GaugeVec
 	CargoTransportedTotal            *prometheus.GaugeVec
 	AircraftStatus                   *prometheus.GaugeVec
@@ -64,7 +64,7 @@ func New() *Metrics {
 				Help: "Start time of the process since unix epoch in seconds.",
 			},
 		),
-		DurationSeconds: prometheus.NewGauge(
+		DurationSeconds: NewReadGauge(
 			prometheus.GaugeOpts{
 				Namespace: namespace,
 				Name:      "duration_seconds",
@@ -81,7 +81,7 @@ func New() *Metrics {
 		// alert: time() - am4_last_run_timestamp_seconds growing past the
 		// node's own schedule interval means it stopped actually running,
 		// not just that the metric is old.
-		LastRunTimestampSeconds: prometheus.NewGauge(
+		LastRunTimestampSeconds: NewReadGauge(
 			prometheus.GaugeOpts{
 				Namespace: namespace,
 				Name:      "last_run_timestamp_seconds",
@@ -118,56 +118,56 @@ func New() *Metrics {
 			[]string{"service"},
 		),
 
-		CompanyRank: prometheus.NewGauge(
+		CompanyRank: NewReadGauge(
 			prometheus.GaugeOpts{
 				Namespace: namespace,
 				Name:      "company_rank",
 				Help:      "Company rank value.",
 			},
 		),
-		CompanyTrainingPoints: prometheus.NewGauge(
+		CompanyTrainingPoints: NewReadGauge(
 			prometheus.GaugeOpts{
 				Namespace: namespace,
 				Name:      "company_training_points",
 				Help:      "Company training points value.",
 			},
 		),
-		CompanyFleetSize: prometheus.NewGauge(
+		CompanyFleetSize: NewReadGauge(
 			prometheus.GaugeOpts{
 				Namespace: namespace,
 				Name:      "ac_fleet_size",
 				Help:      "Company fleet size value.",
 			},
 		),
-		AircraftRoutesNumber: prometheus.NewGauge(
+		AircraftRoutesNumber: NewReadGauge(
 			prometheus.GaugeOpts{
 				Namespace: namespace,
 				Name:      "ac_routes",
 				Help:      "Company routes number value.",
 			},
 		),
-		HubsNumber: prometheus.NewGauge(
+		HubsNumber: NewReadGauge(
 			prometheus.GaugeOpts{
 				Namespace: namespace,
 				Name:      "company_hubs",
 				Help:      "Company hubs number value.",
 			},
 		),
-		HangarCapacity: prometheus.NewGauge(
+		HangarCapacity: NewReadGauge(
 			prometheus.GaugeOpts{
 				Namespace: namespace,
 				Name:      "ac_hangar_capacity",
 				Help:      "Company hangar capacity value.",
 			},
 		),
-		SharePrice: prometheus.NewGauge(
+		SharePrice: NewReadGauge(
 			prometheus.GaugeOpts{
 				Namespace: namespace,
 				Name:      "company_share_value",
 				Help:      "Company share price value.",
 			},
 		),
-		FlightsOperatedTotal: prometheus.NewGauge(
+		FlightsOperatedTotal: NewReadGauge(
 			prometheus.GaugeOpts{
 				Namespace: namespace,
 				Name:      "stats_flights_operated_total",
@@ -191,28 +191,28 @@ func New() *Metrics {
 				Help:      "Aircraft this node's own depart service has dispatched, counted locally (not read from a game page).",
 			},
 		),
-		AllianceContributedTotal: prometheus.NewGauge(
+		AllianceContributedTotal: NewReadGauge(
 			prometheus.GaugeOpts{
 				Namespace: namespace,
 				Name:      "alliance_contributed_total",
 				Help:      "Alliance contributed total value.",
 			},
 		),
-		AllianceContributedPerDay: prometheus.NewGauge(
+		AllianceContributedPerDay: NewReadGauge(
 			prometheus.GaugeOpts{
 				Namespace: namespace,
 				Name:      "alliance_contributed_per_day",
 				Help:      "Alliance contributed per day value.",
 			},
 		),
-		AllianceFlightsTotal: prometheus.NewGauge(
+		AllianceFlightsTotal: NewReadGauge(
 			prometheus.GaugeOpts{
 				Namespace: namespace,
 				Name:      "alliance_flights_total",
 				Help:      "Alliance flights value.",
 			},
 		),
-		AllianceSeasonMoney: prometheus.NewGauge(
+		AllianceSeasonMoney: NewReadGauge(
 			prometheus.GaugeOpts{
 				Namespace: namespace,
 				Name:      "alliance_season_money",

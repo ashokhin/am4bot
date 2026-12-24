@@ -295,8 +295,15 @@ func ParseDurationStringToSeconds(durationStr string) (int, error) {
 	return totalSeconds, nil
 }
 
+// settableGauge is what SetPromGaugeNonNeg needs of a gauge, met by both
+// prometheus.Gauge and metrics.ReadGauge.
+type settableGauge interface {
+	Desc() *prometheus.Desc
+	Set(value float64)
+}
+
 // SetPromGaugeNonNeg sets the Prometheus Gauge metric to the specified value if it is non-negative.
-func SetPromGaugeNonNeg(promMetric prometheus.Gauge, value float64) {
+func SetPromGaugeNonNeg(promMetric settableGauge, value float64) {
 
 	if value < 0 {
 		slog.Error("value for Prometheus metric is negative", "metric", promMetric.Desc().String(), "value", value)

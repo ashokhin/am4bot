@@ -254,6 +254,8 @@ password: "your_password_here"
 >
 > The first run begins as soon as the bot starts. The metrics endpoint already answers
 > during it, but the bot's own metrics (`up` and `am4_*`) appear when that run ends.
+> A value that the bot has not read yet, because the run failed or the service that reads
+> it is not configured, is left out rather than published as `0`.
 
 ### Configuration hot-reload
 

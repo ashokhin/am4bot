@@ -38,7 +38,7 @@ func TestExporterHoldsBotMetricsUntilReleased(t *testing.T) {
 		return rec.Body.String()
 	}
 
-	botSeries := []string{"\nup ", "\nam4_next_scheduled_run_timestamp_seconds ", "\nam4_company_rank "}
+	botSeries := []string{"\nup ", "\nam4_next_scheduled_run_timestamp_seconds ", "\nam4_flights_departed_total "}
 
 	before := scrape()
 	if !strings.Contains(before, "\ngo_goroutines ") {
