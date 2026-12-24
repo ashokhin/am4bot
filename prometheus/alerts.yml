@@ -47,9 +47,10 @@ groups:
       # weekly, whatever) without this expression needing to understand
       # cron syntax at all.
       #
-      # 10m grace: generous enough to absorb a node's own
-      # cron_jitter_seconds ("floating start") plus a normal run's actual
-      # duration: tighten it if your nodes run on a much shorter cadence
+      # The metric already includes the node's cron_jitter_seconds
+      # ("floating start"): after a trigger it moves to the end of the
+      # random delay. So the 10m grace only has to absorb a run that is
+      # still going on when the next one is due: tighten it if your nodes run on a much shorter cadence
       # than every few minutes, or loosen it for infrequent (e.g. weekly)
       # schedules where a false positive from ordinary run-time variance
       # would be more annoying than a slightly later alert.

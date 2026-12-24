@@ -518,7 +518,7 @@ cron schedule says a run was due a while ago and it hasn't happened —
 computed from `am4_next_scheduled_run_timestamp_seconds`, which
 `cmd/ambot` sets via the same cron library that does the actual
 scheduling, so this is correct for any schedule shape, not just simple
-fixed intervals).
+fixed intervals; the random start delay is counted in, however long).
 
 **Both compose examples bundle their own internal-only Prometheus**
 (`prometheus/prometheus.yml`, the `prometheus` service) scraping every

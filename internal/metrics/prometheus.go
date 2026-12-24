@@ -95,12 +95,13 @@ func New() *Metrics {
 		// Prometheus needing to understand cron syntax at all. Backs
 		// prometheus/alerts.yml's AmbotMissedSchedule rule: time() >
 		// this + grace means the node was due to run by now and hasn't,
-		// regardless of how irregular its own schedule is.
+		// regardless of how irregular its own schedule is. Once a trigger
+		// has fired, it is the end of the random delay before the run.
 		NextScheduledRunTimestampSeconds: prometheus.NewGauge(
 			prometheus.GaugeOpts{
 				Namespace: namespace,
 				Name:      "next_scheduled_run_timestamp_seconds",
-				Help:      "Unix timestamp this node's cron schedule says the next run is due.",
+				Help:      "Unix timestamp the next run is due at: the next cron trigger or, once it has fired, the end of its random delay.",
 			},
 		),
 

@@ -212,6 +212,11 @@ func main() {
 	// the earliest upcoming run across all of them.
 	entryIDs := make([]cron.EntryID, 0, len(bot.Conf.CronSchedules))
 
+	nextRuns := &nextRunTracker{
+		set:  bot.PrometheusMetrics.NextScheduledRunTimestampSeconds.Set,
+		next: func() time.Time { return nextScheduledRun(c, entryIDs) },
+	}
+
 	// startRun runs the bot - skipping (rather than blocking) if a previous
 	// run is still in progress.
 	startRun := func() {
@@ -224,10 +229,12 @@ func main() {
 
 		slog.Info("start job", "start_time", time.Now().UTC())
 
-		nextRun := nextScheduledRun(c, entryIDs)
-		bot.PrometheusMetrics.NextScheduledRunTimestampSeconds.Set(float64(nextRun.Unix()))
+		nextRuns.started()
 
-		if err := bot.Run(ctx); err != nil {
+		err := bot.Run(ctx)
+		nextRun := nextRuns.finished()
+
+		if err != nil {
 			// failed run increases counter
 			restoreAttemptsCount++
 			bot.PrometheusMetrics.Up.Set(0)
@@ -256,6 +263,7 @@ func main() {
 		if bot.Conf.CronJitterSeconds > 0 {
 			delay := time.Duration(rand.IntN(bot.Conf.CronJitterSeconds+1)) * time.Second
 			slog.Info("floating start delay", "delay", delay)
+			nextRuns.triggered(time.Now().Add(delay))
 
 			select {
 			case <-ctx.Done():
@@ -282,8 +290,8 @@ func main() {
 	// start cron object, schedule jobs
 	c.Start()
 
-	// Set once here for the window before the FIRST trigger fires --
-	// runJob itself keeps it current on every trigger after that (see
+	// Set once here for the window before the FIRST trigger fires:
+	// nextRuns keeps it current on every trigger after that (see
 	// above). Without this, the metric would read 0 (an unset Gauge's
 	// zero value) until the first scheduled run, which a naive alert
 	// rule could misread as "already overdue".
