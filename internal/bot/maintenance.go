@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/ashokhin/am4bot/internal/model"
@@ -230,10 +230,8 @@ func (b *Bot) modifyAllAircraft(ctx context.Context) error {
 	slog.Debug("sort and slice aircraft for modify list", "slice_limit", b.Conf.AircraftModifyLimit)
 
 	// sort "aircraft" list by reg.number and get only last "Conf.AircraftModifyLimit" number of aircraft
-	// Note: Sorting is lexicographical; registration numbers with mixed formats or without zero-padding may not sort numerically.
-	// If numerical sorting is required, normalize RegNumber before sorting.
-	sort.Slice(aircraftNeedModify, func(i, j int) bool {
-		return aircraftNeedModify[i].RegNumber < aircraftNeedModify[j].RegNumber
+	slices.SortStableFunc(aircraftNeedModify, func(a, b model.Aircraft) int {
+		return compareRegNumbers(a.RegNumber, b.RegNumber)
 	})
 
 	if len(aircraftNeedModify) >= b.Conf.AircraftModifyLimit {

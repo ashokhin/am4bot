@@ -463,7 +463,7 @@ and `npm run build` (which type-checks first).
 ## Known Issues
 
 - During the maintenance operations, the "Modification" function chooses only the last `N` aircraft from the list of aircraft eligible for modification,
-  where `N` is the `aircraft_modify_limit` configuration option. Note that the function chooses aircraft sorted by registration number, lexicographically (alphabetically). Insure that your fleet registration numbers are assigned in a way that allows the bot to select the desired aircraft for modification.
+  where `N` is the `aircraft_modify_limit` configuration option. The aircraft are sorted by registration number, with the numbers inside it compared as numbers (`A-9` comes before `A-10`). Make sure that your fleet's registration numbers are assigned in a way that lets the bot select the desired aircraft for modification.
 
 ## License
 
