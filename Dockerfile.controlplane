@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1
 #
-# One image, both control-plane binaries (apiserver, orchestrator) --
+# One image, both control-plane binaries (apiserver, orchestrator), plus
+# rotatekey, the one-off tool that replaces the master key --
 # used both by the local dev stack (docker-compose.dev.yml) and published
 # to Docker Hub as ashokhin/am4bot-controlplane for real deployments (see
 # docker-compose.multi-tenant.yml.example). Which binary actually runs is
@@ -31,7 +32,7 @@ COPY web/ .
 RUN npm run build
 
 # golang:1.27-bookworm (Debian), not golang:1.27-alpine: same reasoning as
-# web-build above. This stage is discarded too, only the two compiled
+# web-build above. This stage is discarded too, only the compiled
 # binaries (CGO_ENABLED=0, so no libc dependency either way) reach the
 # final alpine stage below.
 FROM golang:1.27-bookworm AS build
@@ -45,7 +46,8 @@ COPY . .
 COPY --from=web-build /src/web/dist internal/webui/dist
 
 RUN CGO_ENABLED=0 go build -o /out/apiserver ./cmd/apiserver \
-    && CGO_ENABLED=0 go build -o /out/orchestrator ./cmd/orchestrator
+    && CGO_ENABLED=0 go build -o /out/orchestrator ./cmd/orchestrator \
+    && CGO_ENABLED=0 go build -o /out/rotatekey ./cmd/rotatekey
 
 FROM alpine:3.25.1
 
@@ -61,4 +63,4 @@ FROM alpine:3.25.1
 RUN apk upgrade --no-cache \
     && apk add --no-cache ca-certificates tzdata docker-cli docker-cli-compose
 
-COPY --from=build /out/apiserver /out/orchestrator /usr/local/bin/
+COPY --from=build /out/apiserver /out/orchestrator /out/rotatekey /usr/local/bin/

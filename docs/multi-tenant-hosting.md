@@ -694,11 +694,10 @@ happens if you lose one:
   can just reset. **Back it up somewhere that survives losing the host
   this stack runs on** (this project's persistent Postgres VOLUME lives
   on that same host and is no substitute for a real backup either - see
-  the note on database backups below). Rotating it (deliberately
-  generating a new one) has the *same* effect as losing the old one for
-  anything already encrypted - there is no re-encryption/migration
-  tooling here, so only rotate a key you're prepared to also re-enter
-  every affected user's game/VPN credentials for afterward.
+  the note on database backups below). To
+  change it deliberately, see [Replacing the master
+  key](#replacing-the-master-key); just putting another value into the
+  environment has the *same* effect as losing the old one.
 - **`JWT_SIGNING_KEY` (HMAC, signs session cookies) - losing or rotating
   it is a MUCH smaller event**: every currently-issued session becomes
   invalid at once (everyone gets logged out and has to sign back in), but
@@ -716,6 +715,33 @@ helpers this project ships specifically for this,
 respectively, if you'd rather generate one from inside a throwaway Go
 program than shell out to `openssl`. Both produce base64 strings in
 exactly the shape these flags/env vars expect either way.
+
+### Replacing the master key
+
+For when `SECRETS_MASTER_KEY` may have leaked. The control-plane image carries
+`rotatekey`, which re-encrypts every stored secret with a new key in one
+transaction: either all of them change or none does. Nodes keep running and
+keep their tokens; only the UI is away for a minute.
+
+```sh
+# 1. a database dump and the old key, in case anything goes wrong
+docker compose --env-file .env.multi-tenant exec -T postgres pg_dump -U am4bot am4bot > before-rotation.sql
+
+# 2. the new key; save it where the old one is backed up
+export NEW_SECRETS_MASTER_KEY=$(openssl rand -base64 32)
+
+# 3. nothing else may use the database meanwhile, rotatekey checks that
+docker compose --env-file .env.multi-tenant stop apiserver orchestrator
+docker compose --env-file .env.multi-tenant run --rm --no-deps \
+  -e NEW_SECRETS_MASTER_KEY --entrypoint rotatekey apiserver
+
+# 4. put the new key into SECRETS_MASTER_KEY in .env.multi-tenant, then
+docker compose --env-file .env.multi-tenant up -d
+```
+
+Delete the dump afterwards: together with the old key it still gives the
+passwords away. A leaked key also means the passwords themselves should be
+changed, if whoever has it could have seen the database.
 
 This project's dev compose stack (`docker-compose.dev.yml`) doesn't need
 any of this caution - its Postgres is tmpfs, wiped on every `down`
