@@ -171,6 +171,8 @@ func NewServer(st *store.Store, tokens *auth.TokenManager, enc *secrets.Encrypto
 	publicMux.HandleFunc("PUT /api/me/password", s.requireAuth(s.handleSetMyPassword))
 	publicMux.HandleFunc("PUT /api/me/display-name", s.requireAuth(s.handleSetMyDisplayName))
 	publicMux.HandleFunc("GET /api/me/login-activity", s.requireAuth(s.handleMyLoginActivity))
+	publicMux.HandleFunc("GET /api/me/sessions", s.requireAuth(s.handleListMySessions))
+	publicMux.HandleFunc("DELETE /api/me/sessions/{id}", s.requireAuth(s.handleEndMySession))
 
 	// Nodes are a regular (non-admin) user's own concern only - an admin
 	// has none of their own, see requireNonAdminUser's doc comment. Admins

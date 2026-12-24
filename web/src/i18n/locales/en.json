@@ -449,6 +449,15 @@
       "unlockFailed": "Failed to unlock user."
     }
   },
+  "sessions": {
+    "title": "Active sessions",
+    "description": "Browsers you are signed in on. Don't recognize one? Sign it out and change your password.",
+    "started": "Signed in {{date}}",
+    "current": "this browser",
+    "end": "Sign out",
+    "unknownBrowser": "Unknown browser",
+    "endError": "Could not end this session"
+  },
   "loginActivity": {
     "title": "Recent login activity",
     "empty": "No login attempts recorded yet.",
@@ -513,7 +522,8 @@
       "update_node": "Updated node",
       "connect_telegram": "Asked to connect Telegram",
       "disconnect_telegram": "Disconnected Telegram",
-      "run_node": "Started a run"
+      "run_node": "Started a run",
+      "end_session": "Ended a session"
     }
   }
 }

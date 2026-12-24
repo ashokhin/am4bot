@@ -86,7 +86,9 @@ current one.
 Sessions are server-side (the `sessions` table; the session cookie's JWT
 carries the session id). Logging out ends that session; a password change
 ends every other session of the account; an admin password reset,
-disabling or deleting an account ends all of them. Adding a passkey
+disabling or deleting an account ends all of them. Settings lists the
+browsers a user is signed in on, and lets them end any single session
+(`GET /api/me/sessions`, `DELETE /api/me/sessions/{id}`). Adding a passkey
 requires either a sign-in within the last 5 minutes or the account
 password. Repeated failed logins ban a login only from the IP the failures
 came from, so nobody can lock another user out by guessing at their

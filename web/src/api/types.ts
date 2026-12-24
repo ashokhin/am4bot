@@ -141,6 +141,16 @@ export interface TelegramStatus {
   linked: boolean
 }
 
+// GET /api/me/sessions row - one browser the user is signed in on.
+export interface Session {
+  id: string
+  created_at: string
+  // Empty for a session started before these were recorded.
+  ip: string
+  user_agent: string
+  current: boolean
+}
+
 export interface ApiErrorBody {
   error: string
 }

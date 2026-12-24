@@ -20,7 +20,7 @@ func TestSessionLifecycle(t *testing.T) {
 		t.Fatalf("CreateUser() error = %v", err)
 	}
 
-	sess, err := s.CreateSession(ctx, u.ID, time.Hour)
+	sess, err := s.CreateSession(ctx, u.ID, time.Hour, "192.0.2.1", "browser")
 	if err != nil {
 		t.Fatalf("CreateSession() error = %v", err)
 	}
@@ -51,7 +51,7 @@ func TestExpiredSessionsAreInactiveAndPruned(t *testing.T) {
 		t.Fatalf("CreateUser() error = %v", err)
 	}
 
-	old, err := s.CreateSession(ctx, u.ID, time.Hour)
+	old, err := s.CreateSession(ctx, u.ID, time.Hour, "192.0.2.1", "browser")
 	if err != nil {
 		t.Fatalf("CreateSession() error = %v", err)
 	}
@@ -93,7 +93,7 @@ func TestPasswordChangeAndDisableRevokeSessions(t *testing.T) {
 	newSession := func(userID int64) uuid.UUID {
 		t.Helper()
 
-		sess, err := s.CreateSession(ctx, userID, time.Hour)
+		sess, err := s.CreateSession(ctx, userID, time.Hour, "192.0.2.1", "browser")
 		if err != nil {
 			t.Fatalf("CreateSession() error = %v", err)
 		}

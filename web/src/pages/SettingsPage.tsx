@@ -7,10 +7,11 @@ import { addPasskey, passkeysApi } from '../api/passkeys'
 import { passwordChangeErrorKey } from '../lib/passwordErrors'
 import { useAuth } from '../auth/AuthContext'
 import { vpnRegionsApi } from '../api/vpnRegions'
-import type { LoginActivityEntry, Passkey, VPNRegion } from '../api/types'
+import type { LoginActivityEntry, Passkey, Session, VPNRegion } from '../api/types'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { LoginActivityTable } from '../components/LoginActivityTable'
 import { TelegramSection } from '../components/TelegramSection'
+import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 import { Input } from '../components/ui/input'
@@ -43,8 +44,83 @@ export function SettingsPage() {
 
       {!user?.is_admin && <TelegramSection />}
 
+      <SessionsSection />
+
       <LoginActivitySection />
     </div>
+  )
+}
+
+/** The browsers the user is signed in on; any but this one can be signed out. */
+function SessionsSection() {
+  const { t } = useTranslation()
+  const [sessions, setSessions] = useState<Session[]>([])
+  const [loading, setLoading] = useState(true)
+  const [endingID, setEndingID] = useState<string | undefined>(undefined)
+
+  useEffect(() => {
+    authApi
+      .mySessions()
+      .then(setSessions)
+      .catch(() => {
+        /* best-effort - an empty list is an acceptable degrade */
+      })
+      .finally(() => setLoading(false))
+  }, [])
+
+  async function handleEnd(id: string) {
+    setEndingID(id)
+
+    try {
+      await authApi.endMySession(id)
+      setSessions((prev) => prev.filter((s) => s.id !== id))
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        // it has ended by itself in the meantime
+        setSessions((prev) => prev.filter((s) => s.id !== id))
+      } else {
+        toast.error(t('sessions.endError'))
+      }
+    } finally {
+      setEndingID(undefined)
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">{t('sessions.title')}</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <p className="text-sm text-muted-foreground">{t('sessions.description')}</p>
+        {loading ? (
+          <p className="text-sm text-muted-foreground">{t('common.loading')}</p>
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {sessions.map((s) => (
+              <li key={s.id} className="flex items-center justify-between gap-3 rounded-md border p-3">
+                <div className="min-w-0">
+                  <p className="text-sm break-words">{s.user_agent || t('sessions.unknownBrowser')}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {t('sessions.started', { date: new Date(s.created_at).toLocaleString() })}
+                    {s.ip && ` · ${s.ip}`}
+                  </p>
+                </div>
+                {s.current ? (
+                  <Badge variant="secondary" className="shrink-0">
+                    {t('sessions.current')}
+                  </Badge>
+                ) : (
+                  <Button type="button" variant="outline" size="sm" disabled={endingID === s.id} onClick={() => void handleEnd(s.id)}>
+                    {t('sessions.end')}
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
   )
 }
 

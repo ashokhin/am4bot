@@ -197,7 +197,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 // startSession creates a server-side session for u and returns the signed
 // token for its cookie.
 func (s *Server) startSession(r *http.Request, u *store.User) (string, error) {
-	sess, err := s.store.CreateSession(r.Context(), u.ID, auth.TokenTTL)
+	sess, err := s.store.CreateSession(r.Context(), u.ID, auth.TokenTTL, s.clientIP(r), sessionUserAgent(r))
 	if err != nil {
 		return "", err
 	}
