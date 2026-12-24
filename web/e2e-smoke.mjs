@@ -30,6 +30,18 @@ function assert(cond, msg) {
   console.log('  ok:', msg)
 }
 
+// Passes once target (a selector or a locator) is visible, so a page that is
+// still rendering isn't mistaken for one that lacks the element.
+async function assertVisible(target, msg) {
+  const locator = typeof target === 'string' ? page.locator(target) : target
+  try {
+    await locator.first().waitFor({ timeout: 10_000 })
+  } catch {
+    assert(false, msg)
+  }
+  assert(true, msg)
+}
+
 // Radix Select renders a button trigger + a portal-mounted listbox, not a
 // native <select> - click the trigger, then click the option by its text.
 async function selectRadixOption(page, triggerSelector, optionText) {
@@ -84,7 +96,7 @@ try {
   await page.goto(BASE + '/login')
   await page.waitForSelector('h1')
   assert((await page.textContent('h1')) === 'Sign in', 'heading is "Sign in" (English default)')
-  assert(await page.isVisible('text=Login'), 'login field is labeled "Login", not "Email" -- no signup flow, so no real email needed')
+  await assertVisible('text=Login', 'login field is labeled "Login", not "Email" -- no signup flow, so no real email needed')
 
   console.log('2. switch language to Russian')
   await page.selectOption('select', 'ru')
@@ -123,11 +135,11 @@ try {
   await completeForcedPasswordChange(page, BOOTSTRAP_ADMIN_PASSWORD, 'adminpass123')
   await page.goto(BASE + '/users')
   await page.waitForURL('**/users')
-  await page.waitForSelector('h1')
+  await page.waitForSelector('h1:has-text("Users")')
   assert((await page.textContent('h1')) === 'Users', 'admin redirected straight to Users')
   assert(!(await page.isVisible('aside >> text="Nodes"')), 'admin sidebar has no Nodes link (only "All nodes")')
-  assert(await page.isVisible('aside >> text=Settings'), 'admin sidebar HAS a Settings link (display name/password apply to admins too)')
-  assert(await page.isVisible('aside >> text=Metrics'), 'admin sidebar has a Metrics link (scoped to any user they pick)')
+  await assertVisible('aside >> text=Settings', 'admin sidebar HAS a Settings link (display name/password apply to admins too)')
+  await assertVisible('aside >> text=Metrics', 'admin sidebar has a Metrics link (scoped to any user they pick)')
 
   console.log('6. reload -- session (cookie) persists, still on /users')
   await page.reload()
@@ -136,17 +148,18 @@ try {
 
   console.log('7. create a new user via the dialog -- no timezone field anymore')
   await page.click('text=Add user')
+  await page.waitForSelector('[role=dialog] input#new-user-login')
   assert(!(await page.isVisible('[role=dialog] >> text=Timezone')), 'create-user dialog has no timezone field -- users pick it per-node, not the admin')
   await page.fill('[role=dialog] input#new-user-login', 'user1')
   await page.fill('[role=dialog] input[type=password]', 'userpass123')
   await page.click('[role=dialog] button[type=submit]')
   await page.waitForSelector('td:has-text("user1")')
-  assert(await page.isVisible('td:has-text("user1")'), 'new user appears in the table')
-  assert(await page.isVisible('td:has-text("Active")'), 'new user shows Active status')
+  await assertVisible('td:has-text("user1")', 'new user appears in the table')
+  await assertVisible('td:has-text("Active")', 'new user shows Active status')
 
   console.log('8. admin cannot disable their own account')
   const adminRow = page.locator('tr', { hasText: 'admin' })
-  assert(await adminRow.locator('button[role=switch][disabled]').isVisible(), "admin's own row has a disabled switch")
+  await assertVisible(adminRow.locator('button[role=switch][disabled]'), "admin's own row has a disabled switch")
 
   console.log('9. disable the new user (a Switch, not a button)')
   const userRow = page.locator('tr', { hasText: 'user1' })
@@ -173,6 +186,7 @@ try {
   await completeForcedPasswordChange(page, 'userpass123', 'userpass456')
   await page.waitForURL('**/nodes')
   assert(page.url().endsWith('/nodes'), 'non-admin redirected to /nodes after login')
+  await page.waitForSelector('aside >> text=Settings')
   assert(!(await page.isVisible('aside >> text=Users')), 'non-admin does not see the Users nav link')
 
   console.log('13. non-admin visiting /users directly is redirected to /nodes')
@@ -181,13 +195,13 @@ try {
   assert(page.url().endsWith('/nodes'), 'AdminRoute redirected non-admin away from /users')
 
   console.log('14. user1 has TWO pre-created default nodes ("player" + "maintenance"), both disabled, neither deletable')
-  await page.waitForSelector('table')
+  await page.waitForSelector('td:has-text("maintenance")')
   const defaultBadges = await page.locator('text=default').count()
   assert(defaultBadges === 2, `two default-node badges visible (got ${defaultBadges})`)
   const disabledDeletes = await page.locator('table button[aria-disabled=true]:has-text("Delete")').count()
   assert(disabledDeletes === 2, `both default nodes' delete buttons are marked unavailable (got ${disabledDeletes})`)
-  assert(await page.isVisible('td:has-text("player")'), '"player" default node present')
-  assert(await page.isVisible('td:has-text("maintenance")'), '"maintenance" default node present')
+  await assertVisible('td:has-text("player")', '"player" default node present')
+  await assertVisible('td:has-text("maintenance")', '"maintenance" default node present')
   const disabledBadges = await page.locator('text=Disabled').count()
   assert(disabledBadges === 2, `both default nodes start Disabled (got ${disabledBadges})`)
 
@@ -196,11 +210,11 @@ try {
   await maintenanceRow.locator('button[role=switch]').click()
   await page.waitForSelector('[data-sonner-toast][data-type=error]')
   assert(true, 'error toast shown for enabling an unconfigured node')
-  assert(await maintenanceRow.locator('button[role=switch][aria-checked=false]').isVisible(), 'node stayed disabled')
+  await assertVisible(maintenanceRow.locator('button[role=switch][aria-checked=false]'), 'node stayed disabled')
 
   console.log('15. create a node with a service (toggle + duplicate), a friendly schedule, and a timezone')
   await page.click('text=Add node')
-  await page.waitForSelector('h1')
+  await page.waitForSelector('input[name=game_username]')
   assert(!(await page.isVisible('text=Game URL')), 'game URL field removed from the form -- one URL for everyone')
   await page.fill('input[name=name]', 'test-node')
   await page.fill('input[name=game_username]', 'gameuser1')
@@ -208,7 +222,7 @@ try {
 
   await page.getByLabel('buy_fuel').click()
   await page.waitForSelector('li:has-text("buy_fuel")')
-  assert(await page.isVisible('li:has-text("buy_fuel")'), 'toggling the catalog switch adds it to the run order')
+  await assertVisible('li:has-text("buy_fuel")', 'toggling the catalog switch adds it to the run order')
 
   await page.click('li:has-text("buy_fuel") button[title="Duplicate buy_fuel"]')
   const fuelEntries = await page.locator('li:has-text("buy_fuel")').count()
@@ -219,17 +233,17 @@ try {
     await page.click('text=Add schedule')
   }
   await weekdays.first().click()
-  assert(await page.isVisible('#timezone'), 'per-node timezone field present, defaulting to UTC')
+  await assertVisible('#timezone', 'per-node timezone field present, defaulting to UTC')
   await page.click('button[type=submit]')
   await page.waitForURL('**/nodes')
   await page.waitForSelector('td:has-text("test-node")')
-  assert(await page.isVisible('td:has-text("test-node")'), 'new node appears in the list')
+  await assertVisible('td:has-text("test-node")', 'new node appears in the list')
 
   console.log('15b. delete it via the ConfirmDialog (not a native confirm() anymore)')
   const testNodeRow = page.locator('tr', { hasText: 'test-node' })
   await testNodeRow.locator('button', { hasText: 'Delete' }).click()
   await page.waitForSelector('[role=dialog]')
-  assert(await page.isVisible('[role=dialog] >> text=test-node'), 'confirm dialog names the node')
+  await assertVisible('[role=dialog] >> text=test-node', 'confirm dialog names the node')
   await page.click('[role=dialog] button:has-text("Confirm")')
   await page.waitForSelector('td:has-text("test-node")', { state: 'detached' })
   assert(true, 'node removed from the list after confirming')
@@ -249,7 +263,7 @@ try {
   await page.click('aside >> text=VPN')
   await page.waitForURL('**/admin/vpn')
   await page.waitForSelector('text=Not configured yet')
-  assert(await page.isVisible('text=Not configured yet'), 'provider starts unconfigured')
+  await assertVisible('text=Not configured yet', 'provider starts unconfigured')
   await page.fill('input[name=provider]', 'expressvpn')
   await page.fill('input[name=vpn_username]', 'vpnuser1')
   await page.fill('input[name=vpn_password]', 'vpnpass123')
@@ -262,7 +276,7 @@ try {
   await page.fill('textarea[name=ovpn-config]', 'client\nremote vpn.example.com 1194\n')
   await page.locator('form').last().locator('button[type=submit]').click()
   await page.waitForSelector('td:has-text("us-east")')
-  assert(await page.isVisible('td:has-text("us-east")'), 'new vpn region appears in the catalog')
+  await assertVisible('td:has-text("us-east")', 'new vpn region appears in the catalog')
 
   console.log('19. user1 picks the region from Settings -- it applies to all of their nodes, not per-node')
   await logout(page)
@@ -288,16 +302,15 @@ try {
   console.log('21. user list shows UUID, last login, and active/total node counts; row click opens user detail')
   await page.click('aside >> text=Users')
   await page.waitForURL('**/users')
-  await page.waitForSelector('table')
   const userRow2 = page.locator('tr', { hasText: 'user1' })
+  await assertVisible(userRow2.locator('td:has-text("0 / 2")'), 'user1 shows 2 total nodes, 0 active (they never enabled one)')
   assert(!(await userRow2.locator('td:has-text("Never")').isVisible()), 'user1 already logged in earlier in this run -- last login is a real timestamp, not "Never"')
-  assert(await userRow2.locator('td:has-text("0 / 2")').isVisible(), 'user1 shows 2 total nodes, 0 active (they never enabled one)')
   await userRow2.click()
   await page.waitForURL('**/admin/users/**')
   await page.waitForFunction(() => document.querySelector('h1')?.textContent === 'user1')
   assert((await page.textContent('h1')) === 'user1', 'user detail page header shows user1')
-  assert(await page.isVisible('text=Reset password'), 'reset password action present')
-  assert(await page.isVisible('text=Delete user'), 'delete user action present')
+  await assertVisible('text=Reset password', 'reset password action present')
+  await assertVisible('text=Delete user', 'delete user action present')
 
   console.log('22. user detail lists their nodes; clicking one opens the read-only admin node detail page')
   const userDetailURL = page.url()
@@ -305,8 +318,8 @@ try {
   await page.locator('tr', { hasText: 'player' }).click()
   await page.waitForURL('**/admin/nodes/**')
   await page.waitForSelector('h1:has-text("player")')
-  assert(await page.isVisible('h1:has-text("player")'), 'node detail page header shows node name')
-  assert(await page.isVisible('text=user1'), 'node detail shows the owner login, not a login/password form')
+  await assertVisible('h1:has-text("player")', 'node detail page header shows node name')
+  await assertVisible('text=user1', 'node detail shows the owner login, not a login/password form')
   assert(!(await page.isVisible('input[name=game_username]')), 'admin node detail has no editable game-login field -- read-only')
   await page.click('button:has-text("Back")')
   await page.waitForURL('**/admin/nodes')
@@ -324,11 +337,12 @@ try {
 
   console.log('24. disabling user1 from the detail page stops their nodes (verified via node still shows Disabled, no error)')
   const disableSwitch = page.locator('button[role=switch]').first()
+  // the switch follows the server's answer; the nodes listed below it have
+  // status texts of their own, so waiting for "Disabled" would prove nothing
   await disableSwitch.click()
-  await page.waitForSelector('text=Disabled')
-  assert(true, 'user1 now shows Disabled on their own detail page')
+  await assertVisible('button[role=switch][aria-checked=false]', 'user1 now shows Disabled on their own detail page')
   await disableSwitch.click()
-  await page.waitForSelector('text=Active')
+  await assertVisible('button[role=switch][aria-checked=true]', 'user1 is enabled again')
 
   console.log('25. user1 logs in with the reset password, must change it, then display name / password settings work')
   await logout(page)
@@ -340,7 +354,7 @@ try {
   await page.click('aside >> text=Settings')
   await page.waitForURL('**/settings')
   await page.waitForSelector('text=VPN exit region')
-  assert(await page.isVisible('text=VPN exit region'), 'non-admin Settings still has the VPN region section')
+  await assertVisible('text=VPN exit region', 'non-admin Settings still has the VPN region section')
   await page.fill('#display-name', 'Test User')
   await page.locator('form').first().locator('button[type=submit]').click()
   await page.waitForSelector('[data-sonner-toast]')
@@ -391,7 +405,7 @@ try {
   await page.waitForURL('**/admin/audit')
   await page.waitForSelector('tr:has-text("Reset password"):has-text("user1")')
   assert(true, "admin's password reset of user1 is in the audit log")
-  assert(await page.isVisible('tr:has-text("Changed own password")'), "user1's own password change is in the audit log too")
+  await assertVisible('tr:has-text("Changed own password")', "user1's own password change is in the audit log too")
 
   console.log('28. admin deletes user1 -- their nodes go with them')
   await page.click('aside >> text=Users')
@@ -402,7 +416,7 @@ try {
   await page.waitForSelector('[role=dialog]')
   await page.click('[role=dialog] button:has-text("Confirm")')
   await page.waitForURL('**/users')
-  await page.waitForSelector('table')
+  await page.waitForSelector('td:has-text("admin")')
   assert(!(await page.isVisible('td:has-text("Test User")')), 'user1 no longer in the user list after delete')
 
   console.log('\nALL CHECKS PASSED')
