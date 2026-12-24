@@ -17,8 +17,13 @@ groups:
       # Catches "the container/exporter isn't reachable at all" - crashed,
       # never started, network problem, etc. 5m (not `scrape_interval`
       # itself) so one missed scrape doesn't immediately fire.
+      #
+      # Not `up == 0`: ambot exports an `up` of its own (did the last run
+      # succeed), which takes the place of the one Prometheus adds, so that
+      # would also fire for a reachable node whose last run failed. An
+      # unreachable one is the one that returned no samples.
       - alert: AmbotExporterDown
-        expr: up{job="am4bot-nodes"} == 0
+        expr: scrape_samples_scraped{job="am4bot-nodes"} == 0
         for: 5m
         labels:
           severity: warning

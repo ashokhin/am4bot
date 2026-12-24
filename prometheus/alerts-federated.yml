@@ -12,10 +12,10 @@
 # re-exposes whatever matches your `match[]` selector. The doc's own
 # example uses `match[]: ['{__name__=~"am4_.+"}']`, which happily carries
 # over every am4_* gauge (including am4_next_scheduled_run_timestamp_seconds
-# below) - but NOT `up`, since "up" doesn't match that regex. That means
-# alerts.yml's AmbotExporterDown (`up{job="am4bot-nodes"} == 0`) has
+# below) - but NOT `scrape_samples_scraped`, which doesn't match that regex.
+# That means alerts.yml's AmbotExporterDown, which is based on it, has
 # NOTHING to evaluate against here unless you explicitly widen your
-# match[] list to also include `up{job="am4bot-nodes"}` - see the
+# match[] list to also include `scrape_samples_scraped{job="am4bot-nodes"}` - see the
 # commented-out rule below for that case, and AmbotFederationLinkDown for
 # a federation-safe alternative that needs no such change.
 groups:
@@ -61,12 +61,12 @@ groups:
             Prometheus's own /alerts directly, or the am4bot admin UI, to be sure).
 
       # Per-node exporter-down detection DOES federate, but only if you
-      # add `up{job="am4bot-nodes"}` to your scrape job's match[] list
+      # add `scrape_samples_scraped{job="am4bot-nodes"}` to your scrape job's match[] list
       # (docs/multi-tenant-hosting.md's example only lists
       # '{__name__=~"am4_.+"}', which excludes it) - uncomment this once
       # you've made that change on the federating scrape config itself.
       # - alert: AmbotExporterDown
-      #   expr: up{job="am4bot-nodes"} == 0
+      #   expr: scrape_samples_scraped{job="am4bot-nodes"} == 0
       #   for: 5m
       #   labels:
       #     severity: warning
