@@ -1,0 +1,67 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>hubs fixture</title></head>
+<body>
+<!--
+  A stand-in for the game's "Hubs" pop-up, built from the selectors in
+  internal/model/css.go. Like the game, popup('hubs.php') renders the hub list
+  anew every time, so returning from the lounges tab replaces every hub row.
+  Everything it is asked to pay for is recorded in window.orders.
+-->
+<div id="flightInfo"><span id="loungeAlertIcon">!</span></div>
+<button onclick="popup('hubs.php','Hubs');">Hubs</button>
+<div id="popup" style="display:none">
+  <span onclick="closePop();document.getElementById('rewardPopup').style.display='none';">close</span>
+  <div id="popContent"></div>
+</div>
+<div id="rewardPopup"></div>
+<script>
+  window.orders = [];
+  const hubs = [
+    { name: 'AAA, ALPHA', wear: 40, catering: false },
+    { name: 'BBB, BRAVO', wear: 5, catering: true },
+    { name: 'CCC, CHARLIE', wear: 16, catering: false },
+    { name: 'DDD, DELTA', wear: 90, catering: false },
+  ];
+  const content = document.getElementById('popContent');
+
+  function closePop() { document.getElementById('popup').style.display = 'none'; window.popupClosed = true; }
+  function popup() {
+    document.getElementById('popup').style.display = 'block';
+    const stats = (a, b) => `<div><div><div><i></i><i></i><span>${a}</span></div><div><i></i><i></i><span>${b}</span></div></div></div>`;
+    content.innerHTML = `<button id="loungeBtn" onclick="lounges()">Lounges</button><div id="hubDetail" style="display:none"></div>
+      <div id="hubList">${hubs.map((h, i) => `<div class="row mt-1 opa rounded" onclick="manage(${i})">
+        <div class="p-2 col-9 exo m-text"><b>${h.name}</b></div>
+        <div>${h.catering ? '<span class="glyphicons-fast-food">f</span>' : ''}</div>
+        ${stats('1,100', '1,200')}${stats('130,000', '140,000')}</div>`).join('')}</div>`;
+  }
+  function lounges() {
+    content.innerHTML = `<button onclick="popup('hubs.php','Hubs');">Back</button>
+      <table class="table table-sm m-text"><tbody>${hubs.map((h, i) => `<tr><td>${h.name.split(', ')[1].toLowerCase()}</td>
+        <td><b>${h.wear}%</b><i></i><span>$1,000</span></td><td><button onclick="repair(${i})">Repair</button></td></tr>`).join('')}</tbody></table>`;
+  }
+  function repair(i) { orders.push('repair ' + hubs[i].name); hubs[i].wear = 0; lounges(); }
+  function manage(i) {
+    const detail = document.getElementById('hubDetail');
+    document.getElementById('hubList').style.display = 'none';
+    detail.style.display = 'block';
+    detail.innerHTML = `<div><button class="btn-success" onclick="cater(${i})">Add catering</button></div>
+      <div id="hubReturnBtn"><button onclick="back()">Back</button></div><div id="caterMain"></div>`;
+  }
+  function back() {
+    document.getElementById('hubDetail').style.display = 'none';
+    document.getElementById('hubList').style.display = 'block';
+  }
+  function cater(i) {
+    const options = (values) => values.map((v) => `<option>${v}</option>`).join('');
+    document.getElementById('caterMain').innerHTML = `<i></i><div class="col-4">1</div><div class="col-4">2</div><div class="col-4">3</div>
+      <select id="durationSelector">${options([24, 168])}</select><select id="caterAmount">${options([200, 20000])}</select>
+      <span id="sumCost">$5,000</span><button id="btnCaterDo" onclick="buyCatering(${i})">Buy</button>`;
+  }
+  function buyCatering(i) {
+    orders.push(['catering', hubs[i].name, document.getElementById('durationSelector').value, document.getElementById('caterAmount').value].join(' '));
+    hubs[i].catering = true;
+  }
+</script>
+</body>
+</html>

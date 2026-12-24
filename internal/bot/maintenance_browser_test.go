@@ -11,6 +11,8 @@ import (
 )
 
 func TestMaintenancePlansEachOperationOnce(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name        string
 		page        string

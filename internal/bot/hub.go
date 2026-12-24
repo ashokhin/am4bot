@@ -253,7 +253,7 @@ func (b *Bot) hubsBuyCatering(ctx context.Context, hubsMap map[string]model.Hub)
 		if !hub.HasCatering {
 			slog.Info("buy catering for hub", "hub", hubName)
 
-			if err := b.buyCatering(ctx, hub); err != nil {
+			if err := b.buyCatering(ctx, hubName); err != nil {
 				return fmt.Errorf("hubsBuyCatering: buyCatering: %w", err)
 			}
 
@@ -318,12 +318,40 @@ func (b *Bot) repairLounge(ctx context.Context, hub *model.Hub) error {
 	return nil
 }
 
+// findHub returns the hub's row in the hub list as it is now. The game renders
+// the list anew after a visit to the lounges tab, and a click on a row found
+// before that never lands.
+func findHub(ctx context.Context, hubName string) (*chromedp.Node, error) {
+	hubsElemList, err := utils.Run(ctx, chromedp.Nodes(chromedp.CSSAll(model.LIST_HUBS_HUBS)))
+	if err != nil {
+		return nil, fmt.Errorf("get hubs list: %w", err)
+	}
+
+	for _, hubElem := range hubsElemList {
+		name, err := utils.Run(ctx, chromedp.Text(chromedp.CSS(model.TEXT_HUBS_HUB_NAME), chromedp.FromNode(hubElem)))
+		if err != nil {
+			return nil, fmt.Errorf("get hub name: %w", err)
+		}
+
+		if name == hubName {
+			return hubElem, nil
+		}
+	}
+
+	return nil, fmt.Errorf("hub %q is not in the list", hubName)
+}
+
 // buyCatering buys catering for a specific hub if the catering cost is within the maintenance budget.
-func (b *Bot) buyCatering(ctx context.Context, hub model.Hub) error {
+func (b *Bot) buyCatering(ctx context.Context, hubName string) error {
 	slog.Debug("Buy catering function")
 
+	hubNode, err := findHub(ctx, hubName)
+	if err != nil {
+		return fmt.Errorf("buyCatering: %w", err)
+	}
+
 	if err := utils.Do(ctx,
-		chromedp.Click(chromedp.CSS(model.ELEMENT_HUB), chromedp.FromNode(hub.HubCdpNode)),
+		chromedp.Click(chromedp.CSS(model.ELEMENT_HUB), chromedp.FromNode(hubNode)),
 	); err != nil {
 		return fmt.Errorf("buyCatering: select hub: %w", err)
 	}

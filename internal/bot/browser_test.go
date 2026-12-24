@@ -65,6 +65,8 @@ func browserAt(t *testing.T, fixture string) context.Context {
 }
 
 func TestFuelBuysOnlyWhatThePlanAllows(t *testing.T) {
+	t.Parallel()
+
 	ctx := browserAt(t, "fuel.html")
 
 	b := &Bot{
@@ -112,6 +114,8 @@ func TestFuelBuysOnlyWhatThePlanAllows(t *testing.T) {
 // A second click on the close button would wait for it to reappear, using up
 // the time the services after this one need.
 func TestClaimRewardsClosesThePopupOnce(t *testing.T) {
+	t.Parallel()
+
 	ctx := browserAt(t, "bonus.html")
 
 	start := time.Now()
