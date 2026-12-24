@@ -81,7 +81,8 @@ type ServerOptions struct {
 	// key on it. Set by cmd/apiserver's --web.trusted-proxies.
 	TrustedProxies []*net.IPNet
 	// PublicOrigin is this deployment's own externally-reachable origin
-	// (scheme + host, e.g. "https://example.com" - no path), required for
+	// (scheme + host, e.g. "https://example.com"; NewServer drops a trailing
+	// slash or path, see normalizeOrigin), required for
 	// WebAuthn/passkeys: the library needs to know the exact origin a
 	// browser's registration/login ceremony was performed against, and
 	// the Relying Party ID it derives from that must match the real
@@ -109,6 +110,13 @@ type ServerOptions struct {
 //     own infrastructure is a second, independent layer. See
 //     docs/multi-tenant-hosting.md's Architecture section.
 func NewServer(st *store.Store, tokens *auth.TokenManager, enc *secrets.Encryptor, uiFS fs.FS, opts ServerOptions) (public, internalHandler http.Handler, err error) {
+	if opts.PublicOrigin != "" {
+		opts.PublicOrigin, err = normalizeOrigin(opts.PublicOrigin)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+
 	s := &Server{
 		store:      st,
 		tokens:     tokens,

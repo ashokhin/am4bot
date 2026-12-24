@@ -261,7 +261,8 @@ func TestCrossSiteRequestsAreRejected(t *testing.T) {
 }
 
 func TestPublicOriginIsTrustedBehindAHostRewritingProxy(t *testing.T) {
-	f := newSecurityFixture(t, func(o *ServerOptions) { o.PublicOrigin = "https://bot.example" })
+	// The trailing slash is what copying the address from a browser gives.
+	f := newSecurityFixture(t, func(o *ServerOptions) { o.PublicOrigin = "https://bot.example/" })
 
 	// A reverse proxy that rewrites Host leaves the browser's Origin
 	// pointing at the public hostname, not the one the server sees.
