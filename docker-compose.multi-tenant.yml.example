@@ -74,10 +74,19 @@
 
 name: am4bot
 
+# Docker's own default is one log file per container that grows forever.
+x-logging: &rotated-logs
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
 services:
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped
+    logging: *rotated-logs
+    mem_limit: 1g
     environment:
       POSTGRES_USER: am4bot
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set a real password in .env.multi-tenant}
@@ -105,6 +114,13 @@ services:
     pull_policy: ${CONTROLPLANE_PULL_POLICY:-always}
     entrypoint: ["/usr/local/bin/apiserver"]
     restart: unless-stopped
+    logging: *rotated-logs
+    mem_limit: 256m
+    # apiserver only listens on its ports and talks to Postgres: it needs no
+    # privileges and writes no files.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
     depends_on:
       postgres:
         condition: service_healthy
@@ -199,6 +215,8 @@ services:
     pull_policy: ${CONTROLPLANE_PULL_POLICY:-always}
     entrypoint: ["/usr/local/bin/orchestrator"]
     restart: unless-stopped
+    logging: *rotated-logs
+    mem_limit: 512m
     depends_on:
       apiserver:
         condition: service_healthy
@@ -222,6 +240,7 @@ services:
       AMBOT_CONFIG_API_URL: http://host.docker.internal:8081
       AMBOT_IMAGE: ${AMBOT_IMAGE:-ashokhin/am4bot:latest}
       AMBOT_PULL_POLICY: ${AMBOT_PULL_POLICY:-always}
+      AMBOT_MEMORY_LIMIT: ${AMBOT_MEMORY_LIMIT-2g}
       COMPOSE_DIR: ${COMPOSE_NODES_DIR:?set in .env.multi-tenant to an absolute host path, see this file's header}
       # Regenerated after every processed job - the bundled `prometheus`
       # service below scrapes exactly this file. Shared via the
@@ -248,6 +267,7 @@ services:
   prometheus:
     image: prom/prometheus:v3.15.0
     restart: unless-stopped
+    logging: *rotated-logs
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro

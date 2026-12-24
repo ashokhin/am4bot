@@ -607,6 +607,7 @@ still point at bare `/healthz`/`/readyz`, not the prefixed path.
 | `--ambot-image` | `AMBOT_IMAGE` | | `ashokhin/am4bot:latest` | Image every node's `ambot` container runs. |
 | `--ambot-pull-policy` | `AMBOT_PULL_POLICY` | | `always` | `docker compose` `pull_policy` for that image - `always` in production, `missing`/`never` for a local-only dev build. |
 | `--ambot-config-api-url` | `AMBOT_CONFIG_API_URL` | yes | | URL **inside each node's own container** that reaches apiserver's internal config endpoint - usually different from `--api-base-url` (a separate compose network per node; see the compose examples). |
+| `--ambot-memory-limit` | `AMBOT_MEMORY_LIMIT` | | `2g` | Memory each node's `ambot` container may use, in `docker compose` format. If Chrome grows past it, the kernel ends Chrome in that container and the run fails, rather than the whole host running out of memory. Empty means no limit. |
 | `--vpn-image` | `VPN_IMAGE` | | `qmcgaw/gluetun:v3` | Image every node's VPN container runs (only for users with a VPN region). Pinned to gluetun's major version tag so an upstream breaking release doesn't reach running nodes unannounced. Shares `--ambot-pull-policy`. |
 | `--poll-interval` | | | `10s` | How long to wait between queue polls when there was nothing to do. |
 | `--batch-size` | | | `5` | Max operations claimed per poll. |

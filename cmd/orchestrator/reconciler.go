@@ -32,6 +32,8 @@ type reconciler struct {
 	composeDir string
 	// ambotImage is the image tag every node's ambot service runs.
 	ambotImage string
+	// ambotMemoryLimit is the ambot service's mem_limit, empty for none.
+	ambotMemoryLimit string
 	// ambotConfigAPIURL is CONFIG_API_URL's value inside the ambot
 	// container - not necessarily the same as apiBaseURL, since this
 	// process and the container it configures may reach apiserver over

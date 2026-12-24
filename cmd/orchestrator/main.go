@@ -33,6 +33,10 @@ const appName = "orchestrator"
 // branch.
 const defaultVPNImage = "qmcgaw/gluetun:v3"
 
+// defaultAmbotMemoryLimit is --ambot-memory-limit's default, about three
+// times what a node was seen to use at its peak.
+const defaultAmbotMemoryLimit = "2g"
+
 // releaseTimeout bounds the database update that hands interrupted
 // operations back to the queue during shutdown, when the process's own
 // context is already cancelled.
@@ -51,6 +55,8 @@ var (
 			Envar("AMBOT_IMAGE").Default("ashokhin/am4bot:latest").String()
 	ambotPullPolicy = kingpin.Flag("ambot-pull-policy", "docker compose pull_policy for the ambot/vpn services -- \"always\" in production; use \"missing\" or \"never\" when --ambot-image is a local-only image (e.g. during development).").
 			Envar("AMBOT_PULL_POLICY").Default("always").Enum("always", "missing", "never", "build")
+	ambotMemoryLimit = kingpin.Flag("ambot-memory-limit", "Memory each node's ambot container may use, in docker compose's format (e.g. 1536m). If Chrome grows past it, the kernel ends Chrome in that container and the run fails, instead of the whole host running out of memory. Empty means no limit.").
+				Envar("AMBOT_MEMORY_LIMIT").Default(defaultAmbotMemoryLimit).String()
 	ambotConfigAPIURL = kingpin.Flag("ambot-config-api-url", "URL ambot containers use to reach apiserver's internal config endpoint -- may differ from --api-base-url if the container reaches apiserver over a different network path than this process does.").
 				Envar("AMBOT_CONFIG_API_URL").Required().String()
 	pollInterval = kingpin.Flag("poll-interval", "How long to wait between queue polls when there was nothing to do.").
@@ -97,6 +103,7 @@ func run() error {
 		orchestratorToken: *orchestratorToken,
 		composeDir:        *composeDir,
 		ambotImage:        *ambotImage,
+		ambotMemoryLimit:  *ambotMemoryLimit,
 		ambotConfigAPIURL: *ambotConfigAPIURL,
 		ambotPullPolicy:   *ambotPullPolicy,
 		vpnImage:          *vpnImage,

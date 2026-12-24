@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,7 +16,7 @@ func renderCompose(t *testing.T, bundle *api.ProvisionResponse) composeFile {
 	t.Helper()
 
 	dir := t.TempDir()
-	r := &reconciler{ambotImage: "example/ambot:latest", vpnImage: "example/gluetun:v3", ambotPullPolicy: "always", ambotConfigAPIURL: "http://host.docker.internal:8081"}
+	r := &reconciler{ambotImage: "example/ambot:latest", vpnImage: "example/gluetun:v3", ambotPullPolicy: "always", ambotMemoryLimit: "2g", ambotConfigAPIURL: "http://host.docker.internal:8081"}
 
 	if err := r.writeComposeFiles(dir, bundle); err != nil {
 		t.Fatalf("writeComposeFiles: %v", err)
@@ -103,5 +104,29 @@ func TestComposeKeepsTheChromeProfileInANamedVolume(t *testing.T) {
 
 	if _, ok := c.Volumes["chrome-profile"]; !ok {
 		t.Errorf("top-level volumes = %v, want chrome-profile declared", c.Volumes)
+	}
+}
+
+// Every container of a node rotates its log, and ambot, which runs a browser
+// on somebody else's pages, gets no privileges and a share of the host only.
+func TestComposeLimitsContainers(t *testing.T) {
+	c := renderCompose(t, &api.ProvisionResponse{
+		NodeID: 1, ContainerName: "ambot-node-1", VPNContainerName: "vpn-node-1", PrometheusPort: 9201, Timezone: "UTC",
+		VPN: &api.VPNEnv{Provider: "custom", OVPNConfig: "client", Username: "u", Password: "p"},
+	})
+
+	for name, service := range c.Services {
+		if service.Logging == nil || service.Logging.Driver != "json-file" || service.Logging.Options["max-size"] == "" || service.Logging.Options["max-file"] == "" {
+			t.Errorf("%s logging = %+v, want rotated json-file logs", name, service.Logging)
+		}
+	}
+
+	ambot := c.Services["ambot"]
+	if !slices.Equal(ambot.CapDrop, []string{"ALL"}) || !slices.Contains(ambot.SecurityOpt, "no-new-privileges:true") {
+		t.Errorf("ambot cap_drop = %v, security_opt = %v; want no privileges", ambot.CapDrop, ambot.SecurityOpt)
+	}
+
+	if ambot.MemLimit != "2g" || ambot.PidsLimit <= 0 {
+		t.Errorf("ambot mem_limit = %q, pids_limit = %d; want the configured 2g and a limit", ambot.MemLimit, ambot.PidsLimit)
 	}
 }

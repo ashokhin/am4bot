@@ -30,8 +30,30 @@ type composeService struct {
 	Ports         []string          `yaml:"ports,omitempty"`
 	Volumes       []string          `yaml:"volumes,omitempty"`
 	CapAdd        []string          `yaml:"cap_add,omitempty"`
+	CapDrop       []string          `yaml:"cap_drop,omitempty"`
+	SecurityOpt   []string          `yaml:"security_opt,omitempty"`
+	MemLimit      string            `yaml:"mem_limit,omitempty"`
+	PidsLimit     int               `yaml:"pids_limit,omitempty"`
+	Logging       *composeLogging   `yaml:"logging,omitempty"`
 	Devices       []string          `yaml:"devices,omitempty"`
 	ExtraHosts    []string          `yaml:"extra_hosts,omitempty"`
+}
+
+// composeLogging is a compose service's "logging" section.
+type composeLogging struct {
+	Driver  string            `yaml:"driver"`
+	Options map[string]string `yaml:"options,omitempty"`
+}
+
+// ambotPidsLimit caps the processes and threads of a node, about three times
+// what Chrome was seen to use at its peak.
+const ambotPidsLimit = 512
+
+// rotatedLogs keeps a container's log from filling the disk: Docker's own
+// default is a single file that grows for as long as the container exists.
+// The driver is named because its options mean nothing to the others.
+func rotatedLogs() *composeLogging {
+	return &composeLogging{Driver: "json-file", Options: map[string]string{"max-size": "10m", "max-file": "3"}}
 }
 
 // vpnServiceName is the compose service key the VPN container is defined
@@ -91,6 +113,13 @@ func (r *reconciler) writeComposeFiles(dir string, bundle *api.ProvisionResponse
 		// network) - harmless if ambotConfigAPIURL points somewhere else.
 		ExtraHosts: []string{"host.docker.internal:host-gateway"},
 		Volumes:    []string{profileVolumeName + ":/home/ambot/.cache"},
+		// ambot and its Chrome run as an ordinary user and need no
+		// privileges at all, so a hijacked browser shouldn't find any.
+		CapDrop:     []string{"ALL"},
+		SecurityOpt: []string{"no-new-privileges:true"},
+		MemLimit:    r.ambotMemoryLimit,
+		PidsLimit:   ambotPidsLimit,
+		Logging:     rotatedLogs(),
 	}
 
 	if bundle.VPN != nil {
@@ -158,6 +187,7 @@ func (r *reconciler) addVPNService(compose *composeFile, dir string, bundle *api
 		PullPolicy:    r.ambotPullPolicy,
 		Restart:       "unless-stopped",
 		CapAdd:        []string{"NET_ADMIN"},
+		Logging:       rotatedLogs(),
 		Devices:       []string{"/dev/net/tun:/dev/net/tun"},
 		Environment:   environment,
 		Ports:         []string{fmt.Sprintf("%d:9150", bundle.PrometheusPort)},
