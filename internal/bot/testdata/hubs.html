@@ -7,7 +7,8 @@
   internal/model/css.go. Like the game, popup('hubs.php') renders the hub list
   anew every time, so returning from the lounges tab replaces every hub row.
   "?lost-click" ignores the first click, "?slow" takes its time to fill the
-  first pop-up. Everything it is asked to pay for is recorded in window.orders.
+  first pop-up, "?lost-navigation" ignores the first click on every button that
+  only leads elsewhere in the pop-up. Everything it is asked to pay for is recorded in window.orders.
 -->
 <div id="flightInfo"><span id="loungeAlertIcon">!</span></div>
 <button onclick="popup('hubs.php','Hubs');">Hubs</button>
@@ -27,8 +28,15 @@
   const content = document.getElementById('popContent');
 
   function closePop() { document.getElementById('popup').style.display = 'none'; window.popupClosed = true; }
+  const lost = new Set();
+  function isLost(button) {
+    if (location.search !== '?lost-navigation' || lost.has(button)) return false;
+    lost.add(button);
+    return true;
+  }
   window.clicks = 0;
   function popup() {
+    if (document.getElementById('popup').style.display === 'block' && isLost('back')) return;
     window.clicks++;
     if (clicks === 1 && location.search === '?lost-click') return;
     document.getElementById('popup').style.display = 'block';
@@ -36,7 +44,7 @@
   }
   function fill() {
     const stats = (a, b) => `<div><div><div><i></i><i></i><span>${a}</span></div><div><i></i><i></i><span>${b}</span></div></div></div>`;
-    content.innerHTML = `<button id="loungeBtn" onclick="lounges()">Lounges</button><div id="hubDetail" style="display:none"></div>
+    content.innerHTML = `<button id="loungeBtn" onclick="isLost('lounges') || lounges()">Lounges</button><div id="hubDetail" style="display:none"></div>
       <div id="hubList">${hubs.map((h, i) => `<div class="row mt-1 opa rounded" onclick="manage(${i})">
         <div class="p-2 col-9 exo m-text"><b>${h.name}</b></div>
         <div>${h.catering ? '<span class="glyphicons-fast-food">f</span>' : ''}</div>
@@ -52,7 +60,7 @@
     const detail = document.getElementById('hubDetail');
     document.getElementById('hubList').style.display = 'none';
     detail.style.display = 'block';
-    detail.innerHTML = `<div><button class="btn-success" onclick="cater(${i})">Add catering</button></div>
+    detail.innerHTML = `<div><button class="btn-success" onclick="isLost('catering') || cater(${i})">Add catering</button></div>
       <div id="hubReturnBtn"><button onclick="back()">Back</button></div><div id="caterMain"></div>`;
   }
   function back() {

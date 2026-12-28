@@ -6,18 +6,19 @@
   A stand-in for the game's flight list, built from the selectors in
   internal/model/css.go: 25 aircraft ready to depart and a grounded one. As in
   the game, "Depart All" sends at most 20 at a time and never the grounded one.
-  The fuel pop-up shows full tanks.
+  The fuel pop-up shows full tanks. With "?no-fuel" only 5 aircraft are ready
+  and the fuel pop-up never opens.
 -->
 <div id="flightInfo">
   <div><button class="btn-xs">Refresh</button><button class="btn-xs" onclick="depart()">Depart All</button></div>
   <div id="landedList"></div>
 </div>
 <div id="smallMainMenu">
-  <div id="mapMaint" data-original-title="Fuel &amp; co2" onclick="document.getElementById('popup').style.display='block'">Fuel</div>
+  <div id="mapMaint" data-original-title="Fuel &amp; co2" onclick="openFuel()">Fuel</div>
 </div>
 <div id="popup" style="display:none">
   <span onclick="closePop();document.getElementById('rewardPopup').style.display='none';">close</span>
-  <button id="popBtn1">Fuel</button><button id="popBtn2">CO2</button>
+  <button id="popBtn1">Fuel</button><button id="popBtn2" onclick="document.querySelector('#fuelMain > div').id='co2Main'">CO2</button>
   <div id="fuelMain">
     <div><span>Price</span><span>per 1,000</span><span class="text-danger"><b>$ 650</b></span><span class="s-text">12,000,000 Lbs</span></div>
     <span id="holding">12,000,000</span>
@@ -26,8 +27,10 @@
 <div id="rewardPopup"></div>
 <script>
   window.departClicks = 0;
+  const noFuel = location.search === '?no-fuel';
+  function openFuel() { if (!noFuel) document.getElementById('popup').style.display = 'block'; }
   const list = document.getElementById('landedList');
-  list.innerHTML = '<div class="flight-list-sorting grounded">G</div>' + '<div class="flight-list-sorting">A</div>'.repeat(25);
+  list.innerHTML = '<div class="flight-list-sorting grounded">G</div>' + '<div class="flight-list-sorting">A</div>'.repeat(noFuel ? 5 : 25);
 
   function closePop() { document.getElementById('popup').style.display = 'none'; }
   function depart() {

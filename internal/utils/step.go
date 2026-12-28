@@ -42,10 +42,10 @@ func Run[T any](ctx context.Context, action chromedp.Action[T]) (T, error) {
 // failureHookKey is the context key of the func set by OnFailure.
 type failureHookKey struct{}
 
-// OnFailure returns a context with which Do, Run, OpenView and OpenPopup call
-// hook with the error they are about to return. At that moment the page still
-// looks the way it did when the step failed; the caller may close the pop-up
-// next.
+// OnFailure returns a context with which Do, Run, OpenView, OpenPopup and
+// SwitchView call hook with the error they are about to return. At that moment
+// the page still looks the way it did when the step failed; the caller may
+// close the pop-up next.
 func OnFailure(ctx context.Context, hook func(err error)) context.Context {
 	return context.WithValue(ctx, failureHookKey{}, hook)
 }
@@ -125,6 +125,31 @@ func OpenPopup(ctx context.Context, button, content string) error {
 		if content != "" {
 			steps = append(steps, within(openViewTimeout, chromedp.WaitReady(chromedp.CSS(content))))
 		}
+
+		return chromedp.Do(ctx, steps...)
+	})
+	reportFailure(ctx, err)
+
+	return err
+}
+
+// SwitchView clicks button, which replaces what an open pop-up shows, and waits
+// for content, a selector that matches nothing before. The click is repeated if
+// it had no effect, but not once the button is gone: the new view is only slow
+// to load then. Like OpenView, use it only for navigation.
+func SwitchView(ctx context.Context, button, content string) error {
+	first := true
+
+	err := retry(ctx, openViewAttempts, func() error {
+		var steps []chromedp.Action[chromedp.Void]
+
+		if first || IsElementVisible(ctx, button) {
+			steps = append(steps, within(openViewTimeout, ClickElement(button)))
+		}
+
+		first = false
+
+		steps = append(steps, within(openViewTimeout, chromedp.WaitReady(chromedp.CSS(content))))
 
 		return chromedp.Do(ctx, steps...)
 	})

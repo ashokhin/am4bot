@@ -39,12 +39,24 @@ func TestHubsRepairsLoungesThenBuysCatering(t *testing.T) {
 
 	tests := []struct {
 		name       string
+		page       string
 		budget     float64
 		wantOrders []string
 		wantSpent  float64
 	}{
 		{
 			name:   "up to the limit of hubs",
+			page:   "hubs.html",
+			budget: 100_000,
+			wantOrders: []string{
+				"repair AAA, ALPHA", "repair CCC, CHARLIE",
+				"catering AAA, ALPHA 168 20000", "catering CCC, CHARLIE 168 20000",
+			},
+			wantSpent: 2*1_000 + 2*5_000,
+		},
+		{
+			name:   "once each when the game ignores clicks",
+			page:   "hubs.html?lost-navigation",
 			budget: 100_000,
 			wantOrders: []string{
 				"repair AAA, ALPHA", "repair CCC, CHARLIE",
@@ -54,6 +66,7 @@ func TestHubsRepairsLoungesThenBuysCatering(t *testing.T) {
 		},
 		{
 			name:       "only what the budget covers",
+			page:       "hubs.html",
 			budget:     1_500,
 			wantOrders: []string{"repair AAA, ALPHA"},
 			wantSpent:  1_000,
@@ -64,7 +77,7 @@ func TestHubsRepairsLoungesThenBuysCatering(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ctx := browserAt(t, "hubs.html")
+			ctx := browserAt(t, tt.page)
 			b := botWithBudget(&config.Config{
 				RepairLounges: true, BuyCateringIfMissing: true, HubsMaintenanceLimit: 2,
 				CateringDurationHours: "168", CateringAmountOption: "20000",

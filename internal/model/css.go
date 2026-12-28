@@ -149,6 +149,7 @@ const (
 
 	// "Fuel" pop-up
 
+	VIEW_FUEL_CO2           string = "div#fuelMain div#co2Main"                                    // content of the "Co2" tab
 	TEXT_FUEL_FUEL_PRICE    string = "div#fuelMain span.text-danger:nth-child(3) > b:nth-child(1)" // fuel price text
 	TEXT_FUEL_FUEL_HOLDING  string = "div#fuelMain #holding"                                       // fuel holding text
 	TEXT_FUEL_FUEL_CAPACITY string = "div#fuelMain span.s-text:nth-child(4)"                       // fuel capacity text

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	dto "github.com/prometheus/client_model/go"
 
 	"github.com/ashokhin/am4bot/internal/config"
 	"github.com/ashokhin/am4bot/internal/metrics"
@@ -113,6 +114,30 @@ func TestFuelBuysOnlyWhatThePlanAllows(t *testing.T) {
 
 	if !closed {
 		t.Error("fuel() left the pop-up open")
+	}
+}
+
+// Both tabs show their price in the same place, so after a lost click the bot
+// would take the price of fuel for the one of CO2.
+func TestFuelReadsCo2FromItsOwnTab(t *testing.T) {
+	t.Parallel()
+
+	ctx := browserAt(t, "fuel.html?lost-click")
+	b := botWithBudget(&config.Config{}, 0)
+
+	if err := b.fuel(ctx); err != nil {
+		t.Fatalf("fuel() error = %v", err)
+	}
+
+	for fuelType, want := range map[string]float64{"fuel": 650, "co2": 150} {
+		var m dto.Metric
+		if err := b.PrometheusMetrics.FuelPrice.WithLabelValues(fuelType).Write(&m); err != nil {
+			t.Fatal(err)
+		}
+
+		if got := m.GetGauge().GetValue(); got != want {
+			t.Errorf("price of %s = %v, want %v", fuelType, got, want)
+		}
 	}
 }
 

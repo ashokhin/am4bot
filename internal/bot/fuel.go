@@ -68,7 +68,8 @@ func (b *Bot) selectFuelTab(ctx context.Context, fuelType string) error {
 	case "fuel":
 		return utils.DoClickElement(ctx, model.BUTTON_COMMON_TAB1)
 	case "co2":
-		return utils.DoClickElement(ctx, model.BUTTON_COMMON_TAB2)
+		// the pop-up opens with the other tab, so a lost click must not pass
+		return utils.SwitchView(ctx, model.BUTTON_COMMON_TAB2, model.VIEW_FUEL_CO2)
 	default:
 		return fmt.Errorf("unknown fuel type %q", fuelType)
 	}

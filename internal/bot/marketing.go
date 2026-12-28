@@ -47,11 +47,8 @@ func (b *Bot) marketingCompanies(ctx context.Context) error {
 
 	defer utils.ClosePopup(ctx)
 	// open the "+ New campaign" section
-	if err := utils.Do(ctx,
-		utils.ClickElement(model.BUTTON_COMMON_TAB2),
-		utils.ClickElement(model.BUTTON_FINANCE_MARKETING_NEW_COMPANY),
-	); err != nil {
-		return fmt.Errorf("marketingCompanies: open marketing companies window: %w", err)
+	if err := openNewCampaigns(ctx); err != nil {
+		return fmt.Errorf("marketingCompanies: %w", err)
 	}
 
 	// check marketing companies status
@@ -96,6 +93,20 @@ func (b *Bot) marketingCompanies(ctx context.Context) error {
 	return nil
 }
 
+// openNewCampaigns opens the list of campaigns to choose from, whatever the
+// finance pop-up shows.
+func openNewCampaigns(ctx context.Context) error {
+	if err := utils.SwitchView(ctx, model.BUTTON_COMMON_TAB2, model.BUTTON_FINANCE_MARKETING_NEW_COMPANY); err != nil {
+		return fmt.Errorf("open marketing tab: %w", err)
+	}
+
+	if err := utils.SwitchView(ctx, model.BUTTON_FINANCE_MARKETING_NEW_COMPANY, model.ELEM_FINANCE_MARKETING_INC_AIRLINE_REP); err != nil {
+		return fmt.Errorf("open new campaigns: %w", err)
+	}
+
+	return nil
+}
+
 // checkMarketingCompanyStatus checks if a marketing company is currently active.
 func (b *Bot) checkMarketingCompanyStatus(ctx context.Context, mc *model.MarketingCompany) error {
 	slog.Debug("Check marketing company by the 'class' attribute", "company", mc.Name)
@@ -126,11 +137,11 @@ func (b *Bot) checkMarketingCompanyStatus(ctx context.Context, mc *model.Marketi
 func (b *Bot) activateMarketingCompany(ctx context.Context, mc *model.MarketingCompany) error {
 	slog.Debug("activate marketing company", "company", mc.Name)
 
-	if err := utils.Do(ctx,
-		utils.ClickElement(model.BUTTON_COMMON_TAB2),
-		utils.ClickElement(model.BUTTON_FINANCE_MARKETING_NEW_COMPANY),
-		utils.ClickElement(mc.CompanyRow),
-	); err != nil {
+	if err := openNewCampaigns(ctx); err != nil {
+		return fmt.Errorf("activateMarketingCompany %s: %w", mc.Name, err)
+	}
+
+	if err := utils.Do(ctx, utils.ClickElement(mc.CompanyRow)); err != nil {
 		return fmt.Errorf("activateMarketingCompany %s: click company row: %w", mc.Name, err)
 	}
 
@@ -190,7 +201,7 @@ func (b *Bot) collectMarketingCompanyDuration(ctx context.Context, mc *model.Mar
 	var durationStr string
 
 	// find marketing companies array
-	if err := utils.Do(ctx, utils.ClickElement(model.BUTTON_COMMON_TAB2)); err != nil {
+	if err := utils.SwitchView(ctx, model.BUTTON_COMMON_TAB2, model.LIST_FINANCE_MARKETING_COMPANIES); err != nil {
 		return fmt.Errorf("collectMarketingCompanyDuration: open tab: %w", err)
 	}
 

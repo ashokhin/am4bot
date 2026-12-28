@@ -5,7 +5,8 @@
 <!--
   A stand-in for the game's "Fuel & co2" pop-up, built from the selectors
   in internal/model/css.go. The buy button records each purchase in
-  window.purchases instead of buying anything.
+  window.purchases instead of buying anything. "?lost-click" ignores the first
+  click on the CO2 tab.
 -->
 <div id="smallMainMenu">
   <div id="mapMaint" data-original-title="Fuel &amp; co2" onclick="openFuel()">Fuel</div>
@@ -13,7 +14,7 @@
 <div id="popup" style="display:none">
   <span onclick="closePop();document.getElementById('rewardPopup').style.display='none';">close</span>
   <button id="popBtn1" onclick="showTab('fuel')">Fuel</button>
-  <button id="popBtn2" onclick="showTab('co2')">CO2</button>
+  <button id="popBtn2" onclick="openCo2()">CO2</button>
   <div id="fuelMain">
     <div>
       <span>Price</span>
@@ -37,8 +38,14 @@
 
   function openFuel() { document.getElementById('popup').style.display = 'block'; showTab('fuel'); }
   function closePop() { document.getElementById('popup').style.display = 'none'; window.popupClosed = true; }
+  let co2Clicks = 0;
+  function openCo2() {
+    if (++co2Clicks === 1 && location.search === '?lost-click') return;
+    showTab('co2');
+  }
   function showTab(type) {
     current = type;
+    document.querySelector('#fuelMain > div').id = type === 'co2' ? 'co2Main' : '';
     document.getElementById('price').textContent = tanks[type].price;
     document.getElementById('holding').textContent = tanks[type].holding;
     document.getElementById('capacity').textContent = tanks[type].capacity;

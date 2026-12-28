@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/ashokhin/am4bot/internal/model"
 	"github.com/ashokhin/am4bot/internal/utils"
@@ -131,13 +132,9 @@ func (b *Bot) hubsLoungesRepair(ctx context.Context, hubsMap map[string]model.Hu
 	loungesRepairCount := 0
 
 	// open lounges maintenance tab
-	if err = utils.Do(ctx,
-		utils.ClickElement(model.BUTTON_HUBS_LOUNGES_MAINTENANCE),
-	); err != nil {
+	if err = utils.SwitchView(ctx, model.BUTTON_HUBS_LOUNGES_MAINTENANCE, model.LIST_HUBS_LOUNGES); err != nil {
 		return fmt.Errorf("hubsLoungesRepair: open lounges maintenance tab: %w", err)
 	}
-
-	defer utils.DoClickElement(ctx, model.BUTTON_HUBS_LOUNGES_BACK_TO_HUBS)
 
 	// perform repair for the first N ( defined by the config option "bot.Conf.hubs_maintenance_limit")
 	// hubs number in hubsMap. Iterate over sorted hub names for deterministic selection,
@@ -176,6 +173,10 @@ func (b *Bot) hubsLoungesRepair(ctx context.Context, hubsMap map[string]model.Hu
 	}
 
 	slog.Debug("go back to the 'hubs' window")
+
+	if err = utils.SwitchView(ctx, model.BUTTON_HUBS_LOUNGES_BACK_TO_HUBS, model.LIST_HUBS_HUBS); err != nil {
+		return fmt.Errorf("hubsLoungesRepair: go back to hubs: %w", err)
+	}
 
 	return nil
 }
@@ -297,6 +298,8 @@ func (b *Bot) repairLounge(ctx context.Context, hub *model.Hub) error {
 
 	if err := utils.Do(ctx,
 		chromedp.Click(chromedp.CSS(model.BUTTON_HUBS_LOUNGES_LOUNGE_REPAIR), chromedp.FromNode(hub.LoungeCdpNode)),
+		// leave the game time to handle the order before the next click
+		chromedp.Sleep(2*time.Second),
 	); err != nil {
 		return fmt.Errorf("repairLounge: click repair: %w", err)
 	}
@@ -306,10 +309,11 @@ func (b *Bot) repairLounge(ctx context.Context, hub *model.Hub) error {
 
 	// after clicking the "repair" button,
 	// lounges grid is redrawn, so we need to re-open lounges maintenance tab
-	if err := utils.Do(ctx,
-		utils.ClickElement(model.BUTTON_HUBS_LOUNGES_BACK_TO_HUBS),
-		utils.ClickElement(model.BUTTON_HUBS_LOUNGES_MAINTENANCE),
-	); err != nil {
+	if err := utils.SwitchView(ctx, model.BUTTON_HUBS_LOUNGES_BACK_TO_HUBS, model.LIST_HUBS_HUBS); err != nil {
+		return fmt.Errorf("repairLounge: go back to hubs: %w", err)
+	}
+
+	if err := utils.SwitchView(ctx, model.BUTTON_HUBS_LOUNGES_MAINTENANCE, model.LIST_HUBS_LOUNGES); err != nil {
 		return fmt.Errorf("repairLounge: reopen lounges tab: %w", err)
 	}
 
@@ -363,11 +367,13 @@ func (b *Bot) buyCatering(ctx context.Context, hubName string) error {
 		return nil
 	}
 
+	if err := utils.SwitchView(ctx, model.BUTTON_HUBS_ADD_CATERING, model.ELEM_HUBS_CATERING_OPTION_3); err != nil {
+		return fmt.Errorf("buyCatering: open catering options: %w", err)
+	}
+
 	var cateringCost float64
 
 	if err := utils.Do(ctx,
-		utils.ClickElement(model.BUTTON_HUBS_ADD_CATERING),
-		chromedp.WaitReady(chromedp.CSS(model.ELEM_HUBS_CATERING_OPTION_3)),
 		utils.ClickElement(model.ELEM_HUBS_CATERING_OPTION_3),
 		chromedp.SetValue(chromedp.CSS(model.SELECT_HUBS_CATERING_DURATION), b.Conf.CateringDurationHours),
 		chromedp.SetValue(chromedp.CSS(model.SELECT_HUBS_CATERING_AMOUNT), b.Conf.CateringAmountOption),

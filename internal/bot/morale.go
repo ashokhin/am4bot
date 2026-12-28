@@ -7,8 +7,6 @@ import (
 
 	"github.com/ashokhin/am4bot/internal/model"
 	"github.com/ashokhin/am4bot/internal/utils"
-
-	"github.com/chromedp/chromedp"
 )
 
 // staffMorale checks and adjusts the morale of various staff members in the company.
@@ -24,14 +22,18 @@ func (b *Bot) staffMorale(ctx context.Context) error {
 
 	defer utils.ClosePopup(ctx)
 
+	if err := utils.Do(ctx, utils.GetFloatFromElement(model.TEXT_COMPANY_RANK, &rank)); err != nil {
+		return fmt.Errorf("staffMorale: get rank: %w", err)
+	}
+
+	if err := utils.SwitchView(ctx, model.BUTTON_COMMON_TAB2, model.TEXT_COMPANY_STAFF_TRAINING_POINTS); err != nil {
+		return fmt.Errorf("staffMorale: open staff tab: %w", err)
+	}
+
 	if err := utils.Do(ctx,
-		utils.GetFloatFromElement(model.TEXT_COMPANY_RANK, &rank),
-		chromedp.Click(chromedp.CSS(model.BUTTON_COMMON_TAB2)),
 		utils.GetFloatFromElement(model.TEXT_COMPANY_STAFF_TRAINING_POINTS, &trainingPoints),
 	); err != nil {
-		slog.Debug("error in Bot.staffMorale", "error", err)
-
-		return err
+		return fmt.Errorf("staffMorale: get training points: %w", err)
 	}
 
 	slog.Debug("rank", "value", rank)

@@ -44,6 +44,28 @@ func TestDepartSendsEveryReadyAircraft(t *testing.T) {
 	}
 }
 
+// The run may end while the tanks are filled up after the last aircraft left.
+func TestDepartSucceedsIfOnlyTheLastRefuelWasCutShort(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithTimeout(browserAt(t, "depart.html?no-fuel"), 10*time.Second)
+	defer cancel()
+
+	b := botWithBudget(&config.Config{}, 0)
+
+	if err := b.depart(ctx); err != nil {
+		t.Errorf("depart() error = %v, want none with every aircraft gone", err)
+	}
+
+	if ctx.Err() == nil {
+		t.Error("the run didn't end during the refuel, so this test shows nothing")
+	}
+
+	if departed := departedTotal(t, b); departed != 5 {
+		t.Errorf("departed = %v, want 5", departed)
+	}
+}
+
 func TestDepartReportsARunThatEndedMidway(t *testing.T) {
 	t.Parallel()
 

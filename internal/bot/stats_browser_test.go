@@ -177,35 +177,41 @@ func TestAllianceStats(t *testing.T) {
 func TestStaffMoraleIsRestoredForTheSameSalary(t *testing.T) {
 	t.Parallel()
 
-	ctx := browserAt(t, "company.html")
-	b := &Bot{Conf: &config.Config{}, PrometheusMetrics: *metrics.New()}
+	for _, page := range []string{"company.html", "company.html?lost-click"} {
+		t.Run(page, func(t *testing.T) {
+			t.Parallel()
 
-	if err := b.staffMorale(ctx); err != nil {
-		t.Fatalf("staffMorale() error = %v", err)
-	}
+			ctx := browserAt(t, page)
+			b := &Bot{Conf: &config.Config{}, PrometheusMetrics: *metrics.New()}
 
-	wantOrders := []string{
-		"crew up", "crew up", "crew up", "crew down", "crew down", "crew down",
-		"crew up", "crew down", "crew up",
-	}
-	if orders := pageOrders(t, ctx); !slices.Equal(orders, wantOrders) {
-		t.Errorf("clicks = %q, want %q", orders, wantOrders)
-	}
+			if err := b.staffMorale(ctx); err != nil {
+				t.Fatalf("staffMorale() error = %v", err)
+			}
 
-	morale, err := chromedp.Run(ctx, chromedp.Evaluate[float64](`staff.crew.morale`))
-	if err != nil || morale != 100 {
-		t.Errorf("crew morale = %v (error %v), want 100", morale, err)
-	}
+			wantOrders := []string{
+				"crew up", "crew up", "crew up", "crew down", "crew down", "crew down",
+				"crew up", "crew down", "crew up",
+			}
+			if orders := pageOrders(t, ctx); !slices.Equal(orders, wantOrders) {
+				t.Errorf("clicks = %q, want %q", orders, wantOrders)
+			}
 
-	wantPublished(t, published(t, b, "am4_company_"), map[string]float64{
-		"am4_company_rank":                     1979,
-		"am4_company_training_points":          4,
-		"am4_company_staff_salary pilots":      200,
-		"am4_company_staff_salary crew":        150,
-		"am4_company_staff_salary engineers":   250,
-		"am4_company_staff_salary technicians": 225,
-	})
-	wantPopupClosed(t, ctx)
+			morale, err := chromedp.Run(ctx, chromedp.Evaluate[float64](`staff.crew.morale`))
+			if err != nil || morale != 100 {
+				t.Errorf("crew morale = %v (error %v), want 100", morale, err)
+			}
+
+			wantPublished(t, published(t, b, "am4_company_"), map[string]float64{
+				"am4_company_rank":                     1979,
+				"am4_company_training_points":          4,
+				"am4_company_staff_salary pilots":      200,
+				"am4_company_staff_salary crew":        150,
+				"am4_company_staff_salary engineers":   250,
+				"am4_company_staff_salary technicians": 225,
+			})
+			wantPopupClosed(t, ctx)
+		})
+	}
 }
 
 func TestSignIn(t *testing.T) {

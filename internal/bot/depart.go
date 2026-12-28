@@ -72,8 +72,9 @@ func (b *Bot) depart(ctx context.Context) error {
 	}
 
 	// the checks above take the end of the run for a missing button or a
-	// failed refuel, so don't report the flights left behind as a success
-	if err := ctx.Err(); err != nil {
+	// failed refuel, so don't report the flights left behind as a success.
+	// With none left only the last refuel was cut short; the next run does it.
+	if err := ctx.Err(); err != nil && aircraftReadyForDepart > 0 {
 		return fmt.Errorf("depart: run ended with %d aircraft ready to depart: %w", aircraftReadyForDepart, err)
 	}
 

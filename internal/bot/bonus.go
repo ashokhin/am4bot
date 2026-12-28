@@ -7,8 +7,6 @@ import (
 
 	"github.com/ashokhin/am4bot/internal/model"
 	"github.com/ashokhin/am4bot/internal/utils"
-
-	"github.com/chromedp/chromedp"
 )
 
 // claimRewards checks for available biweekly gifts and claims them.
@@ -39,9 +37,11 @@ func (b *Bot) claimRewards(ctx context.Context) error {
 
 	slog.Debug("navigate to Duty Free tab and claim rewards")
 
+	if err := utils.SwitchView(ctx, model.BUTTON_BONUS_DUTY_FREE_TAB, model.BUTTON_BONUS_CLAIM_GIFT); err != nil {
+		return fmt.Errorf("claimRewards: open duty free tab: %w", err)
+	}
+
 	if err := utils.Do(ctx,
-		utils.ClickElement(model.BUTTON_BONUS_DUTY_FREE_TAB),
-		chromedp.WaitReady(chromedp.CSS(model.BUTTON_BONUS_CLAIM_GIFT)),
 		utils.ClickElement(model.BUTTON_BONUS_CLAIM_GIFT),
 	); err != nil {
 		return fmt.Errorf("claimRewards: claim gifts: %w", err)

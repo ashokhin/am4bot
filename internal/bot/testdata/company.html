@@ -7,16 +7,15 @@
   the selectors in internal/model/css.go. Raising a salary gives more morale
   than lowering it takes away, which is what the bot relies on to raise the
   morale without paying more. Every click is recorded in window.orders.
+  "?lost-click" ignores the first click on the staff tab.
 -->
 <div id="smallMainMenu"><div id="mapAcList" onclick="openCompany()">Company</div></div>
 <div id="popup" style="display:none">
   <span onclick="closePop();document.getElementById('rewardPopup').style.display='none';">close</span>
   <button id="popBtn1">Company</button>
-  <button id="popBtn2" onclick="document.getElementById('staff').style.display='block'">Staff</button>
+  <button id="popBtn2" onclick="openStaff()">Staff</button>
   <div class="text-secondary">Rank: 1,979</div>
-  <div id="staff" style="display:none">
-    <span id="tPoints">4</span>
-  </div>
+  <div id="companyAction"></div>
 </div>
 <div id="rewardPopup"></div>
 <script>
@@ -28,7 +27,13 @@
   };
   window.orders = [];
 
-  for (const [name, s] of Object.entries(staff)) {
+  let staffClicks = 0;
+  function openStaff() {
+    if (++staffClicks === 1 && location.search === '?lost-click') return;
+    document.getElementById('companyAction').innerHTML = '<div id="staff"><span id="tPoints">4</span></div>';
+    for (const name of Object.keys(staff)) addEntry(name);
+  }
+  function addEntry(name) {
     document.getElementById('staff').insertAdjacentHTML('beforeend', `
       <div id="${name}_main"><table><tbody>
         <tr><td>$ <span id="${name}Salary"></span></td></tr>
