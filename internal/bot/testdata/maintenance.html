@@ -7,6 +7,7 @@
   internal/model/css.go. It misbehaves the way a slow connection makes the
   game do: the first bulk A-Check click and the first modify click do nothing,
   and opening the tab replaces the aircraft rows once more after 2.5 seconds.
+  With "?departs" AB-3 leaves the base right after the list was read.
   Everything it is asked to pay for is recorded in window.orders.
 -->
 <div id="smallMainMenu">
@@ -29,15 +30,19 @@
   function rows() {
     const list = document.getElementById('acListView');
     if (!list) return;
-    list.innerHTML = fleet.map((reg) => `<div class="at-base" data-reg="${reg}" data-type="a320">${reg}
+    list.innerHTML = fleet.map((reg) => `<div class="${reg === away ? 'not-at-base' : 'at-base'}" data-reg="${reg}" data-type="a320">${reg}
       <div role="group"><button>A</button><button>B</button><button onclick="modify('${reg}')">Modify</button></div></div>`).join('');
   }
+  let away = '';
+  function baseOnly() { if (location.search === '?departs') away = 'AB-3'; }
+  window.tabClicks = 0;
   function openPlan() {
+    window.tabClicks++;
     action.innerHTML = `<div id="maintView"><button class="mt-1" onclick="bulkRepair()">Bulk repair</button>
       <button class="mt-1" onclick="bulkCheck()">Bulk A-Check</button></div>
-      <button id="baseOnly">Base only</button><div id="acListView"></div><div id="maintPlanAction"></div><div id="typeModify"></div>`;
+      <button id="baseOnly" onclick="baseOnly()">Base only</button><div id="acListView"></div><div id="maintPlanAction"></div><div id="typeModify"></div>`;
     rows();
-    setTimeout(rows, 2500);
+    if (location.search !== '?departs') setTimeout(rows, 2500);
   }
   function bulkCheck() {
     if (lost.acheck-- > 0) return;

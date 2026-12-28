@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -272,16 +273,19 @@ func (b *Bot) modifyAc(ctx context.Context, ac model.Aircraft) (bool, error) {
 	acRow := fmt.Sprintf("%s[%s=%q]", model.LIST_MAINTENANCE_AC_LIST, model.TEXT_MAINTENANCE_AC_REG_NUMBER, ac.RegNumber)
 
 	// open modification window
-	if err := utils.OpenView(ctx, chromedp.WaitVisible(chromedp.CSS(model.CHECKBOX_MAINTENANCE_MODIFY_MOD1)),
-		model.BUTTON_COMMON_TAB2, acRow+" "+model.BUTTON_MAINTENANCE_MODIFY,
-	); err != nil {
-		rows, rowsErr := utils.Run(ctx, chromedp.Nodes(chromedp.CSSAll(acRow), chromedp.AtLeast(0)))
-		if rowsErr == nil && len(rows) == 0 {
-			slog.Warn("aircraft row not found", "reg.number", strings.ToUpper(ac.RegNumber))
+	err := utils.OpenListItem(ctx, chromedp.WaitVisible(chromedp.CSS(model.CHECKBOX_MAINTENANCE_MODIFY_MOD1)), utils.ListItem{
+		Tab:    model.BUTTON_COMMON_TAB2,
+		Rows:   model.LIST_MAINTENANCE_ALL_AC_LIST,
+		Row:    acRow,
+		Button: model.BUTTON_MAINTENANCE_MODIFY,
+	})
+	if errors.Is(err, utils.ErrNotListed) {
+		slog.Info("aircraft has left the base", "reg.number", strings.ToUpper(ac.RegNumber))
 
-			return false, nil
-		}
+		return false, nil
+	}
 
+	if err != nil {
 		return false, fmt.Errorf("modifyAc: open modification window: %w", err)
 	}
 

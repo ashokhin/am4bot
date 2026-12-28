@@ -18,6 +18,7 @@ func TestMaintenancePlansEachOperationOnce(t *testing.T) {
 		page        string
 		wantOrders  []string
 		wantBalance float64
+		wantTabs    int // how often the list is opened, 0 for any
 	}{
 		{
 			name:        "despite lost clicks and re-rendered rows",
@@ -30,6 +31,14 @@ func TestMaintenancePlansEachOperationOnce(t *testing.T) {
 			page:        "maintenance.html?base=0",
 			wantOrders:  []string{"a-check $1,000", "repair 20"},
 			wantBalance: 100_000 - 1_000 - 2_000,
+		},
+		{
+			name:        "an aircraft that has just left is skipped at once",
+			page:        "maintenance.html?departs",
+			wantOrders:  []string{"a-check $1,000", "repair 20", "modify AB-2 3"},
+			wantBalance: 100_000 - 1_000 - 2_000 - 3_000,
+			// A-Check 2 (lost click), repair 1, list 1, AB-2 2 (lost click), AB-3 1
+			wantTabs: 7,
 		},
 	}
 
@@ -61,6 +70,15 @@ func TestMaintenancePlansEachOperationOnce(t *testing.T) {
 
 			if b.AccountBalance != tt.wantBalance {
 				t.Errorf("balance = %v, want %v", b.AccountBalance, tt.wantBalance)
+			}
+
+			tabs, err := chromedp.Run(ctx, chromedp.Evaluate[int](`window.tabClicks`))
+			if err != nil {
+				t.Fatalf("reading the clicks: %v", err)
+			}
+
+			if tt.wantTabs != 0 && tabs != tt.wantTabs {
+				t.Errorf("the list was opened %d times, want %d", tabs, tt.wantTabs)
 			}
 		})
 	}

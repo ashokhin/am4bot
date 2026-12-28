@@ -42,8 +42,8 @@ func Run[T any](ctx context.Context, action chromedp.Action[T]) (T, error) {
 // failureHookKey is the context key of the func set by OnFailure.
 type failureHookKey struct{}
 
-// OnFailure returns a context with which Do, Run, OpenView, OpenPopup and
-// SwitchView call hook with the error they are about to return. At that moment
+// OnFailure returns a context with which Do, Run and the functions that
+// open a view call hook with the error they are about to return. At that moment
 // the page still looks the way it did when the step failed; the caller may
 // close the pop-up next.
 func OnFailure(ctx context.Context, hook func(err error)) context.Context {
@@ -98,6 +98,50 @@ func OpenView(ctx context.Context, arrived chromedp.Action[chromedp.Void], click
 
 	err := retry(ctx, openViewAttempts, func() error { return chromedp.Do(ctx, steps...) })
 	reportFailure(ctx, err)
+
+	return err
+}
+
+// ErrNotListed is returned by OpenListItem for an item that is not in the list.
+var ErrNotListed = errors.New("not in the list")
+
+// ListItem is what OpenListItem opens. All fields are selectors.
+type ListItem struct {
+	// Tab is the button that loads the list anew.
+	Tab string
+	// Rows matches any row of the list and shows that it is loaded.
+	Rows string
+	// Row matches the row of the item.
+	Row string
+	// Button is the button to click within Row.
+	Button string
+}
+
+// OpenListItem opens the list, clicks the button of the item and waits for the
+// view it leads to. It repeats all of that like OpenView, but gives up at once
+// with ErrNotListed if the loaded list doesn't have the item.
+func OpenListItem(ctx context.Context, arrived chromedp.Action[chromedp.Void], item ListItem) error {
+	listed := chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+		rows, err := chromedp.Nodes(chromedp.CSSAll(item.Row), chromedp.AtLeast(0))(ctx, t)
+		if err == nil && len(rows) == 0 {
+			err = ErrNotListed
+		}
+
+		return err
+	})
+
+	err := retry(ctx, openViewAttempts, func() error {
+		return chromedp.Do(ctx,
+			within(openViewTimeout, ClickElement(item.Tab)),
+			within(openViewTimeout, chromedp.WaitReady(chromedp.CSS(item.Rows))),
+			within(openViewTimeout, listed),
+			within(openViewTimeout, ClickElement(item.Row+" "+item.Button)),
+			within(openViewTimeout, arrived),
+		)
+	})
+	if !errors.Is(err, ErrNotListed) {
+		reportFailure(ctx, err)
+	}
 
 	return err
 }
@@ -172,13 +216,13 @@ func ClosePopup(ctx context.Context) {
 	_ = DoClickElement(ctx, model.BUTTON_COMMON_CLOSE_POPUP)
 }
 
-// retry calls f up to attempts times until it succeeds or ctx ends, and
-// returns the last error.
+// retry calls f up to attempts times until it succeeds, ctx ends or there is
+// nothing to repeat it for (ErrNotListed), and returns the last error.
 func retry(ctx context.Context, attempts int, f func() error) error {
 	var err error
 
 	for attempt := 1; attempt <= attempts; attempt++ {
-		if err = f(); err == nil || ctx.Err() != nil {
+		if err = f(); err == nil || ctx.Err() != nil || errors.Is(err, ErrNotListed) {
 			return err
 		}
 
