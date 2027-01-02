@@ -28,7 +28,7 @@
     "clsx": "^2.1.1",
     "i18next": "^27.2.17",
     "i18next-browser-languagedetector": "^8.3.2",
-    "lucide-react": "^1.96.0",
+    "lucide-react": "^1.97.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-i18next": "^18.0.5",
@@ -44,7 +44,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
-    "oxlint": "^1.99.0",
+    "oxlint": "^1.100.0",
     "playwright": "^1.66.1",
     "typescript": "~7.1.2",
     "vite": "^8.4.6"
